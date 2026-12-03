@@ -16,14 +16,29 @@ export class Transporte {
     this.tipo = tipo;
     this.aberto = true;
     this._ouvintes = { mensagem: [], fechar: [] };
+    // Mensagens que chegaram antes de existir algum ouvinte. Importante no relay:
+    // o Firebase entrega na hora (de forma síncrona) o que já está no cache
+    // quando começamos a ouvir — ou seja, DENTRO do construtor, antes de quem
+    // criou o transporte ter tido a chance de chamar on("mensagem"). Sem esta
+    // fila, o "hello" do cliente se perdia e o plano B nunca conectava.
+    this._pendentes = [];
   }
 
   on(evento, fn) {
     this._ouvintes[evento]?.push(fn);
+    if (evento === "mensagem" && this._pendentes.length) {
+      const fila = this._pendentes;
+      this._pendentes = [];
+      queueMicrotask(() => { for (const args of fila) this.emitir("mensagem", ...args); });
+    }
     return this;
   }
 
   emitir(evento, ...args) {
+    if (evento === "mensagem" && !this._ouvintes.mensagem.length) {
+      this._pendentes.push(args);
+      return;
+    }
     for (const fn of this._ouvintes[evento] || []) {
       try { fn(...args); } catch (e) { console.error(`[transporte ${this.tipo}] erro no ouvinte de ${evento}`, e); }
     }
