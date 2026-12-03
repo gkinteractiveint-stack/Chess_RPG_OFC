@@ -33,11 +33,11 @@ const armazenamento = {
 
 /* ---------------------------------------------------------------- intro */
 /**
- * Vídeo de abertura do estúdio. Toca toda vez que o app/site abre; um toque
- * pula. Celular em pé usa o vídeo vertical; o resto, o horizontal.
- * Os navegadores não deixam um vídeo tocar COM SOM antes do primeiro toque na
- * página: se bloquearem, a intro espera um "Toque para começar" — esse toque
- * libera o áudio (e já vale para as músicas do jogo depois).
+ * Vídeo de abertura do estúdio. Toca toda vez que o app/site abre, direto.
+ * Celular em pé usa o vídeo vertical; o resto, o horizontal.
+ * Tenta sempre COM SOM. Alguns navegadores só liberam som depois do primeiro
+ * toque na página: aí o vídeo começa mudo mesmo assim e o som entra no
+ * primeiro toque (sem pular). Fora isso, um toque pula.
  * Se o vídeo não carregar, segue direto para o splash.
  * @returns {Promise<void>} resolve quando a intro some
  */
@@ -57,7 +57,7 @@ function rodarIntro() {
   video.addEventListener("loadedmetadata", ajustar, { once: true });
 
   return new Promise((ok) => {
-    let saiu = false, esperandoToque = false;
+    let saiu = false, semSom = false;
     const sair = () => {
       if (saiu) return;
       saiu = true;
@@ -69,32 +69,27 @@ function rodarIntro() {
     // se algo travar (rede lenta, codec), não prende ninguém na tela preta
     let garantia = setTimeout(sair, 6000);
     video.addEventListener("playing", () => {
-      caixa.classList.remove("pedindo-toque");
       caixa.classList.add("tocando");
       clearTimeout(garantia);
       garantia = setTimeout(sair, ((video.duration || 6) + 1.5) * 1000);
     }, { once: true });
     video.addEventListener("ended", sair);
     video.addEventListener("error", sair);
-    caixa.addEventListener("pointerdown", (e) => {
-      if (!esperandoToque) return sair();
-      // 1º toque: agora o navegador deixa tocar com som
-      e.preventDefault();
-      esperandoToque = false;
-      video.muted = estaMudo();
-      video.currentTime = 0;
-      video.play().catch(() => { video.muted = true; video.play().catch(sair); });
+    caixa.addEventListener("pointerdown", () => {
+      if (!semSom) return sair();
+      // começou mudo por bloqueio do navegador: o 1º toque liga o som
+      semSom = false;
+      video.muted = false;
+      caixa.classList.remove("sem-som");
+      video.play().catch(() => {});
     });
     video.muted = estaMudo();
-    video.play().catch((erro) => {
-      if (erro?.name !== "NotAllowedError" || video.muted) { // outro problema: tenta mudo
-        video.muted = true;
-        return video.play().catch(sair);
-      }
-      // som bloqueado até o primeiro toque: espera o toque em vez de tocar mudo
-      clearTimeout(garantia);
-      esperandoToque = true;
-      caixa.classList.add("pedindo-toque");
+    video.play().catch(() => {
+      // som bloqueado até o primeiro toque: começa mudo, sem esperar
+      semSom = !estaMudo();
+      caixa.classList.toggle("sem-som", semSom);
+      video.muted = true;
+      video.play().catch(sair);
     });
   });
 }
