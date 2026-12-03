@@ -443,12 +443,14 @@ export class PartidaOnline {
     el.classList.remove("p2p", "relay", "host");
     const tipo = this.cliente.tipoConexao;
     const ms = this.cliente.latencia;
-    let texto, classe;
-    if (tipo === "local") { texto = "Você é o host 👑"; classe = "host"; }
-    else if (tipo === "p2p") { texto = "P2P direto"; classe = "p2p"; }
-    else { texto = "via servidor (plano B)"; classe = "relay"; }
+    // texto curto aparece no celular (CSS), para caber no topo junto com as moedas
+    let texto, curto, classe;
+    if (tipo === "local") { texto = "Você é o host 👑"; curto = "Host 👑"; classe = "host"; }
+    else if (tipo === "p2p") { texto = "P2P direto"; curto = "P2P"; classe = "p2p"; }
+    else { texto = "via servidor (plano B)"; curto = "Servidor"; classe = "relay"; }
     el.classList.add(classe);
-    el.querySelector(".conexao-texto").textContent = texto;
+    el.title = texto;
+    el.querySelector(".conexao-texto").innerHTML = `<span class="cx-longo">${texto}</span><span class="cx-curto">${curto}</span>`;
     el.querySelector(".conexao-ping").textContent = tipo !== "local" && ms != null ? `${ms} ms` : "";
   }
 
