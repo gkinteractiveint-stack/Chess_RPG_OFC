@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e1120" />
+  <meta name="description" content="Xadrez multiplayer online, direto no navegador, sem instalar nada." />
+  <title>ChessNr — Xadrez no navegador</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/estilo.css" />
+</head>
+<body>
+  <!-- ============ SPLASH ============ -->
+  <div id="splash" aria-hidden="true">
+    <div class="splash-xadrez"></div>
+    <div class="splash-brilho"></div>
+    <div class="splash-pecas" id="splash-pecas"></div>
+    <h1 class="splash-titulo" id="splash-titulo">ChessNr</h1>
+    <p class="splash-sub">xadrez multiplayer, direto no navegador</p>
+    <div class="splash-barra"><i></i></div>
+    <p class="splash-dica">toque para pular</p>
+  </div>
+
+  <!-- ============ TOPO ============ -->
+  <header class="topo">
+    <button class="logo" id="btn-logo" title="Início">
+      <span class="logo-icone peca-estatica brancas" id="logo-icone"></span>
+      <span class="logo-texto">Chess<span>Nr</span></span>
+    </button>
+    <div class="topo-direita">
+      <!-- Indicador de conexão: usado a partir da Etapa 2 ("P2P direto" / "via servidor") -->
+      <div class="conexao" id="conexao" hidden>
+        <i class="conexao-ponto"></i><span class="conexao-texto">offline</span><span class="conexao-ping"></span>
+      </div>
+      <button class="botao-icone" id="btn-mudo" title="Som ligado/desligado">🔊</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <!-- ============ TELA INICIAL ============ -->
+    <section id="tela-inicio" class="tela ativa">
+      <div class="flutuantes" id="flutuantes" aria-hidden="true"></div>
+      <div class="inicio">
+        <div class="heroi">
+          <h1 class="heroi-titulo">Jogue xadrez<br /><span>com quem quiser.</span></h1>
+          <p class="heroi-sub">Salas com fila, espectadores e partidas em tempo real — sem cadastro, sem instalar nada.</p>
+          <label class="apelido">
+            <span>Seu apelido</span>
+            <input id="apelido" maxlength="20" autocomplete="nickname" placeholder="Ex.: Rainha do Xeque" />
+          </label>
+        </div>
+
+        <div class="modos">
+          <button class="modo" id="modo-local">
+            <div class="modo-arte">
+              <span class="peca-estatica brancas" data-peca="k"></span>
+              <span class="modo-vs">vs</span>
+              <span class="peca-estatica pretas" data-peca="k"></span>
+            </div>
+            <h2>Partida local</h2>
+            <p>Dois jogadores no mesmo aparelho. Ótimo para treinar ou jogar com quem está do seu lado.</p>
+            <span class="botao primario">Jogar agora</span>
+          </button>
+
+          <button class="modo" id="modo-bot">
+            <div class="modo-arte">
+              <span class="peca-estatica brancas" data-peca="q"></span>
+              <span class="modo-vs robo">🤖</span>
+              <span class="peca-estatica pretas" data-peca="n"></span>
+            </div>
+            <h2>Contra o bot</h2>
+            <p>Treine contra o computador em 4 níveis — do 🐣 Fácil ao 🧠 Mestre. Dá para desfazer lances.</p>
+            <span class="botao primario">Desafiar</span>
+          </button>
+
+          <button class="modo" id="modo-online">
+            <span class="selo">Novo!</span>
+            <div class="modo-arte">
+              <span class="peca-estatica brancas" data-peca="n"></span>
+              <span class="modo-vs">🌐</span>
+              <span class="peca-estatica pretas" data-peca="q"></span>
+            </div>
+            <h2>Jogar online</h2>
+            <p>Crie uma sala ou entre por código. Fila de espera, espectadores e rotação automática.</p>
+            <span class="botao primario">Ver salas</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ LOBBY ONLINE ============ -->
+    <section id="tela-lobby" class="tela">
+      <div class="lobby">
+        <div class="lobby-topo">
+          <div>
+            <h1 class="lobby-titulo">Salas públicas</h1>
+            <p class="lobby-sub">Atualiza sozinho, em tempo real. <span id="lobby-modo" class="selo-modo"></span></p>
+          </div>
+          <div class="lobby-botoes">
+            <button class="botao secundario" id="btn-codigo"><span>🔑</span> Entrar por código</button>
+            <button class="botao primario" id="btn-criar"><span>＋</span> Criar sala</button>
+          </div>
+        </div>
+        <div id="lobby-aviso"></div>
+        <ul class="lista-salas" id="lista-salas"></ul>
+        <button class="botao secundario lobby-voltar" id="btn-lobby-voltar">← Voltar ao início</button>
+      </div>
+    </section>
+
+    <!-- ============ TELA DA PARTIDA (local, bot e online) ============ -->
+    <section id="tela-partida" class="tela">
+      <div class="partida">
+        <div class="coluna-tabuleiro">
+          <div class="cartao-jogador" id="jogador-topo"></div>
+          <div class="moldura-tabuleiro">
+            <div id="tabuleiro"></div>
+          </div>
+          <div class="cartao-jogador" id="jogador-base"></div>
+        </div>
+
+        <aside class="lateral">
+          <div class="status" id="status">Vez das brancas</div>
+
+          <!-- Só no modo online: código, mesa e espectadores -->
+          <div class="painel painel-sala so-online">
+            <div class="sala-topo">
+              <div class="sala-titulo"><small>Sala</small><strong id="sala-nome"></strong></div>
+              <button class="codigo-sala" id="btn-copiar-codigo" title="Copiar link de convite"><span id="sala-codigo">------</span> 📋</button>
+            </div>
+            <h3>Mesa</h3>
+            <ul class="lista-pessoas" id="sala-mesa"></ul>
+            <h3>Espectadores <span id="sala-qtd-espectadores"></span></h3>
+            <ul class="lista-pessoas" id="sala-espectadores"></ul>
+          </div>
+
+          <div class="painel painel-historico">
+            <h3>Lances</h3>
+            <ol class="historico" id="historico"></ol>
+          </div>
+
+          <div class="acoes">
+            <button class="botao acao" id="btn-empate" title="Propor empate"><span>½</span> Empate</button>
+            <button class="botao acao perigo-suave" id="btn-desistir" title="Desistir"><span>🏳</span> Desistir</button>
+            <button class="botao acao" id="btn-girar" title="Girar tabuleiro"><span>⟲</span> Girar</button>
+            <button class="botao acao so-local" id="btn-nova" title="Nova partida"><span>↻</span> Nova</button>
+            <button class="botao acao so-local" id="btn-desfazer" title="Desfazer lance" hidden><span>↶</span> Desfazer</button>
+            <button class="botao acao so-online primario" id="btn-revanche" title="Pedir revanche" hidden><span>⚔</span> Revanche</button>
+            <button class="botao acao so-online" id="btn-levantar" title="Sair da mesa e assistir" hidden><span>🪑</span> Levantar</button>
+            <button class="botao acao acao-larga secundario" id="btn-sair"><span>←</span> <b id="btn-sair-texto">Voltar ao início</b></button>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <div id="toasts"></div>
+
+  <script type="module" src="js/main.js"></script>
+  <noscript>Este jogo precisa de JavaScript ativado.</noscript>
+</body>
+</html>

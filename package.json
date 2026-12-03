@@ -1,0 +1,10 @@
+{
+  "name": "chessnr",
+  "private": true,
+  "type": "module",
+  "description": "Xadrez multiplayer P2P no navegador (estático, sem build).",
+  "scripts": {
+    "teste": "node testes/regras.teste.js && node testes/sala.teste.js",
+    "servir": "npx --yes serve -l 5173 ."
+  }
+}

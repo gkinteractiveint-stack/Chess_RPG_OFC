@@ -1,0 +1,36 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "lobby": {
+      ".read": "auth != null",
+      "$sala": {
+        ".write": "auth != null && $sala.matches(/^[A-Z2-9]{6}$/)",
+        ".validate": "newData.hasChildren(['nome', 'hostName', 'ultimoSinal'])",
+        "nome": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "hostName": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "ultimoSinal": { ".validate": "newData.isNumber()" }
+      }
+    },
+
+    "rooms": {
+      "$sala": {
+        ".read": "auth != null",
+        ".write": "auth != null && $sala.matches(/^[A-Z2-9]{6}$/)",
+        "nome": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "hostName": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "relay": {
+          "$cliente": {
+            "$direcao": {
+              ".validate": "$direcao === 'paraHost' || $direcao === 'paraCliente'",
+              "$msg": {
+                ".validate": "newData.hasChildren(['t']) && newData.child('t').isString() && newData.child('t').val().length < 20000"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

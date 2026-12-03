@@ -1,0 +1,26 @@
+/**
+ * index.js — Registro de variantes. O resto do jogo pede regras por id
+ * ("classico", e no futuro a sua variante) e nunca importa uma variante direto.
+ */
+import { validarRegras } from "./interface.js";
+import { Classico } from "./classico.js";
+
+const VARIANTES = new Map();
+
+export function registrarVariante(regras) {
+  validarRegras(regras);
+  VARIANTES.set(regras.info.id, regras);
+}
+
+export function obterRegras(id) {
+  const r = VARIANTES.get(id);
+  if (!r) throw new Error(`Variante desconhecida: ${id}`);
+  return r;
+}
+
+export function listarVariantes() {
+  return [...VARIANTES.values()].map((r) => r.info);
+}
+
+// Variantes disponíveis. Para adicionar a sua: import + registrarVariante(SuaVariante).
+registrarVariante(Classico);

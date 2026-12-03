@@ -1,0 +1,314 @@
+/**
+ * main.js — Ponto de entrada: splash, tela inicial, navegação entre telas e
+ * orquestração das sessões (local, bot e online).
+ */
+import { CONFIG } from "./config.js";
+import { instalarDefsPecas, svgPeca } from "./ui/pecas.js";
+import { tocar, alternarMudo, estaMudo } from "./ui/som.js";
+import { toast } from "./ui/toast.js";
+import { abrirModal, mostrarCarregando } from "./ui/modal.js";
+import { PartidaLocal } from "./jogo/partidaLocal.js";
+import { obterRegras } from "./regras/index.js";
+import { niveisDoBot } from "./jogo/botGenerico.js";
+import { TelaLobby } from "./lobby/telaLobby.js";
+import { reservarSala, obterSala, normalizarCodigo } from "./lobby/lobby.js";
+import { obterBanco } from "./rede/banco.js";
+import { conectarAoHost } from "./rede/conexao.js";
+import { HostSala } from "./sala/hostSala.js";
+import { ClienteSala } from "./sala/clienteSala.js";
+import { meuId } from "./sala/identidade.js";
+import { PartidaOnline } from "./jogo/partidaOnline.js";
+
+const $ = (s) => document.querySelector(s);
+
+/* ---------------------------------------------------------------- armazenamento seguro */
+// localStorage pode lançar erro (modo privado, cota, políticas): sempre com try/catch.
+const armazenamento = {
+  ler(chave, padrao = "") { try { return localStorage.getItem(chave) ?? padrao; } catch { return padrao; } },
+  gravar(chave, valor) { try { localStorage.setItem(chave, valor); } catch { /* segue sem salvar */ } },
+};
+
+/* ---------------------------------------------------------------- splash */
+function rodarSplash() {
+  const splash = $("#splash");
+  // Peças que pulam em sequência
+  $("#splash-pecas").innerHTML = ["r", "n", "b", "q", "k", "b", "n", "r"]
+    .map((t, i) => `<span class="splash-peca peca-estatica ${i % 2 ? "pretas" : "brancas"}" style="--i:${i}">${svgPeca(t)}</span>`)
+    .join("");
+  // Letras do título entram uma a uma
+  const titulo = $("#splash-titulo");
+  titulo.innerHTML = [...titulo.textContent].map((l, i) => `<span style="--i:${i}">${l}</span>`).join("");
+
+  let saiu = false;
+  const sair = () => {
+    if (saiu) return;
+    saiu = true;
+    splash.classList.add("saindo");
+    setTimeout(() => splash.remove(), 700);
+    document.body.classList.add("pronto");
+  };
+  splash.addEventListener("pointerdown", sair);
+  setTimeout(sair, 2900);
+}
+
+/* ---------------------------------------------------------------- telas */
+function mostrarTela(id) {
+  document.querySelectorAll(".tela").forEach((t) => t.classList.toggle("ativa", t.id === id));
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------------------------------------------------------------- tela inicial */
+function montarInicio() {
+  $("#logo-icone").innerHTML = svgPeca("n");
+  document.querySelectorAll("[data-peca]").forEach((el) => { el.innerHTML = svgPeca(el.dataset.peca); });
+
+  // Peças flutuando ao fundo
+  const tipos = ["p", "n", "b", "r", "q", "k"];
+  $("#flutuantes").innerHTML = Array.from({ length: 14 }, (_, i) => {
+    const t = tipos[i % tipos.length];
+    const s = `left:${(i * 37) % 100}%;--dur:${14 + (i % 5) * 3}s;--atraso:-${i * 1.7}s;--tam:${40 + (i % 4) * 22}px`;
+    return `<span class="flutuante peca-estatica ${i % 2 ? "pretas" : "brancas"}" style="${s}">${svgPeca(t)}</span>`;
+  }).join("");
+
+  // Apelido salvo no navegador
+  const apelido = $("#apelido");
+  apelido.value = armazenamento.ler("xadrez.apelido");
+  apelido.addEventListener("input", () => armazenamento.gravar("xadrez.apelido", apelido.value.trim()));
+
+  $("#modo-local").addEventListener("click", configurarLocal);
+  $("#modo-bot").addEventListener("click", configurarBot);
+  $("#modo-online").addEventListener("click", abrirLobby);
+  $("#btn-logo").addEventListener("click", voltarInicio);
+
+  const mudo = $("#btn-mudo");
+  const icone = () => { mudo.textContent = estaMudo() ? "🔇" : "🔊"; };
+  icone();
+  mudo.addEventListener("click", () => { alternarMudo(); icone(); tocar("pop"); });
+}
+
+/* ---------------------------------------------------------------- partida local */
+let partida = null;
+
+async function configurarLocal() {
+  tocar("pop");
+  const apelido = $("#apelido").value.trim() || "Jogador 1";
+  const tempoSalvo = armazenamento.ler("xadrez.tempoLocal", CONFIG.TEMPO_PADRAO);
+  const chips = CONFIG.CONTROLES_TEMPO.map((t) => `
+    <label class="chip"><input type="radio" name="tempo" value="${t}" ${t === tempoSalvo ? "checked" : ""}/>
+    <span>${t === "livre" ? "∞ Livre" : t}</span></label>`).join("");
+
+  const escolha = await abrirModal({
+    titulo: "Partida local",
+    classe: "modal-config",
+    conteudo: `
+      <div class="campo-duplo">
+        <label class="campo"><span><i class="bolinha brancas"></i>Brancas</span><input id="nome-brancas" maxlength="20" /></label>
+        <label class="campo"><span><i class="bolinha pretas"></i>Pretas</span><input id="nome-pretas" maxlength="20" /></label>
+      </div>
+      <p class="rotulo">Controle de tempo</p>
+      <div class="chips">${chips}</div>
+      <label class="interruptor"><input type="checkbox" id="girar-auto" ${armazenamento.ler("xadrez.girarAuto") === "1" ? "checked" : ""}/>
+        <i></i><span>Girar o tabuleiro para quem vai jogar</span></label>`,
+    botoes: [
+      { texto: "Cancelar", valor: null, classe: "secundario" },
+      {
+        texto: "Começar!", classe: "primario",
+        valor: (raiz) => ({
+          brancas: raiz.querySelector("#nome-brancas").value.trim() || apelido,
+          pretas: raiz.querySelector("#nome-pretas").value.trim() || "Convidado",
+          tempo: raiz.querySelector("input[name=tempo]:checked")?.value || CONFIG.TEMPO_PADRAO,
+          girarAuto: raiz.querySelector("#girar-auto").checked,
+        }),
+      },
+    ],
+    aoAbrir: (raiz) => {
+      raiz.querySelector("#nome-brancas").value = apelido;
+      raiz.querySelector("#nome-pretas").value = "Convidado";
+    },
+  });
+  if (!escolha) return;
+
+  armazenamento.gravar("xadrez.tempoLocal", escolha.tempo);
+  armazenamento.gravar("xadrez.girarAuto", escolha.girarAuto ? "1" : "0");
+
+  mostrarTela("tela-partida");
+  partida?.parar();
+  partida = new PartidaLocal({
+    tela: $("#tela-partida"),
+    tempo: escolha.tempo,
+    nomes: { brancas: escolha.brancas, pretas: escolha.pretas },
+    girarAuto: escolha.girarAuto,
+    aoSair: voltarInicio,
+  });
+}
+
+/* ---------------------------------------------------------------- contra o bot */
+const ROSTO_NIVEL = { facil: ["🐣", "aprendendo"], medio: ["🙂", "casual"], dificil: ["😈", "desafiador"], mestre: ["🧠", "pensa fundo"] };
+
+async function configurarBot() {
+  tocar("pop");
+  const apelido = $("#apelido").value.trim() || "Você";
+  const regras = obterRegras(CONFIG.VARIANTE_PADRAO);
+  const niveis = niveisDoBot(regras);
+  const nivelSalvo = armazenamento.ler("xadrez.botNivel", "medio");
+  const corSalva = armazenamento.ler("xadrez.botCor", "brancas");
+  const tempoSalvo = armazenamento.ler("xadrez.botTempo", "livre");
+
+  const chipsNivel = niveis.map((n) => {
+    const [rosto, desc] = ROSTO_NIVEL[n.id] || ["🤖", ""];
+    return `<label class="chip chip-nivel"><input type="radio" name="nivel" value="${n.id}" ${n.id === nivelSalvo ? "checked" : ""}/>
+      <span><em>${rosto}</em>${n.nome}<small>${desc}</small></span></label>`;
+  }).join("");
+  const chipsCor = [["brancas", "♔ Brancas"], ["pretas", "♚ Pretas"], ["sorteio", "🎲 Sorteio"]].map(([v, t]) => `
+    <label class="chip"><input type="radio" name="cor" value="${v}" ${v === corSalva ? "checked" : ""}/><span>${t}</span></label>`).join("");
+  const chipsTempo = CONFIG.CONTROLES_TEMPO.map((t) => `
+    <label class="chip"><input type="radio" name="tempo" value="${t}" ${t === tempoSalvo ? "checked" : ""}/>
+    <span>${t === "livre" ? "∞ Livre" : t}</span></label>`).join("");
+
+  const escolha = await abrirModal({
+    titulo: "Desafiar o bot 🤖",
+    classe: "modal-config",
+    conteudo: `
+      <p class="rotulo">Nível</p><div class="chips">${chipsNivel}</div>
+      <p class="rotulo">Você joga de</p><div class="chips">${chipsCor}</div>
+      <p class="rotulo">Controle de tempo</p><div class="chips">${chipsTempo}</div>`,
+    botoes: [
+      { texto: "Cancelar", valor: null, classe: "secundario" },
+      {
+        texto: "Jogar!", classe: "primario",
+        valor: (raiz) => ({
+          nivel: raiz.querySelector("input[name=nivel]:checked")?.value || niveis[0].id,
+          cor: raiz.querySelector("input[name=cor]:checked")?.value || "brancas",
+          tempo: raiz.querySelector("input[name=tempo]:checked")?.value || "livre",
+        }),
+      },
+    ],
+  });
+  if (!escolha) return;
+  armazenamento.gravar("xadrez.botNivel", escolha.nivel);
+  armazenamento.gravar("xadrez.botCor", escolha.cor);
+  armazenamento.gravar("xadrez.botTempo", escolha.tempo);
+
+  const corHumano = escolha.cor === "sorteio" ? (Math.random() < 0.5 ? "brancas" : "pretas") : escolha.cor;
+  const corBot = corHumano === "brancas" ? "pretas" : "brancas";
+  if (escolha.cor === "sorteio") toast(`Sorteio: você joga de ${corHumano}!`, "info");
+  const nomeNivel = niveis.find((n) => n.id === escolha.nivel)?.nome || "";
+
+  mostrarTela("tela-partida");
+  partida?.parar();
+  partida = new PartidaLocal({
+    tela: $("#tela-partida"),
+    tempo: escolha.tempo,
+    nomes: { [corHumano]: apelido, [corBot]: `Bot · ${nomeNivel}` },
+    bot: { cor: corBot, nivel: escolha.nivel },
+    aoSair: voltarInicio,
+  });
+}
+
+/* ---------------------------------------------------------------- online */
+let lobby = null;
+let online = null; // PartidaOnline atual
+
+const apelidoAtual = () => $("#apelido").value.trim() || "Anônimo";
+
+function abrirLobby() {
+  tocar("pop");
+  partida?.parar();
+  partida = null;
+  lobby ||= new TelaLobby({
+    tela: $("#tela-lobby"),
+    apelido: apelidoAtual,
+    aoEntrar: entrarSalaOnline,
+    aoCriar: criarSalaOnline,
+    aoVoltar: voltarInicio,
+  });
+  mostrarTela("tela-lobby");
+  lobby.abrir();
+}
+
+function abrirSala(cliente, host) {
+  lobby?.fechar();
+  mostrarTela("tela-partida");
+  online = new PartidaOnline({
+    tela: $("#tela-partida"),
+    cliente,
+    host,
+    aoSair: () => { online = null; abrirLobby(); },
+  });
+}
+
+/** Host: reserva um código, liga o HostSala e entra na própria sala (sentado de brancas). */
+async function criarSalaOnline(config) {
+  const espera = mostrarCarregando("Criando sala…");
+  try {
+    const banco = await obterBanco();
+    const agora = banco.agora();
+    const codigo = await reservarSala(banco, {
+      nome: config.nome, hostName: apelidoAtual(), privada: config.privada, status: "aguardando",
+      criadaEm: agora, ultimoSinal: agora,
+    });
+    espera.texto("Abrindo conexões (P2P + plano B)…");
+    const host = new HostSala({ banco, salaId: codigo, config, meuId: meuId(), meuNome: apelidoAtual(), criadaEm: agora });
+    const transporte = await host.iniciar();
+    const cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual() });
+    await cliente.iniciar();
+    cliente.sentar("brancas");
+    espera.fechar();
+    abrirSala(cliente, host);
+    toast(`Sala criada! Código ${codigo}`, "sucesso", 5000);
+    if (!host.hostPeerId) toast("PeerJS indisponível: todos vão jogar pelo plano B (relay)", "alerta", 5000);
+  } catch (e) {
+    espera.fechar();
+    console.error(e);
+    toast(`Não foi possível criar a sala: ${e.message}`, "erro", 6000);
+  }
+}
+
+/** Participante: lê a sala no lobby, conecta ao host (P2P ou plano B) e entra. */
+async function entrarSalaOnline(codigoBruto, intencao = "auto") {
+  const codigo = normalizarCodigo(codigoBruto);
+  const espera = mostrarCarregando(`Procurando a sala ${codigo}…`);
+  let cliente = null;
+  try {
+    const banco = await obterBanco();
+    const sala = await obterSala(banco, codigo);
+    if (!sala) throw new Error("Sala não encontrada. Confira o código.");
+    if (!sala.ativa) throw new Error("Essa sala parece abandonada (o host sumiu).");
+    espera.texto("Conectando direto ao host (P2P)…");
+    const transporte = await conectarAoHost({
+      banco, salaId: codigo, hostPeerId: sala.hostPeerId, meuId: meuId(),
+      aoTentarRelay: () => espera.texto("P2P não rolou — conectando pelo servidor (plano B)…"),
+    });
+    cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual() });
+    await cliente.iniciar();
+    const e = cliente.estado;
+    const livre = !e.mesa.brancas || !e.mesa.pretas;
+    if (intencao !== "assistir" && livre && !cliente.minhaCor) cliente.sentar();
+    else if (intencao === "sentar" && !livre) toast("A mesa encheu — você entrou como espectador", "alerta");
+    espera.fechar();
+    abrirSala(cliente, null);
+    toast(transporte.tipo === "p2p" ? "Conectado: P2P direto ⚡" : "Conectado via servidor (plano B)", transporte.tipo === "p2p" ? "sucesso" : "alerta");
+  } catch (e) {
+    espera.fechar();
+    cliente?.sair();
+    console.error(e);
+    toast(e.message, "erro", 6000);
+  }
+}
+
+function voltarInicio() {
+  partida?.parar();
+  partida = null;
+  lobby?.fechar();
+  if (online) { const o = online; online = null; o.aoSair = null; o.sair(); }
+  mostrarTela("tela-inicio");
+}
+
+/* ---------------------------------------------------------------- início */
+instalarDefsPecas();
+montarInicio();
+rodarSplash();
+
+// Link de convite: index.html?sala=ABC123 entra direto na sala.
+const salaDoLink = new URLSearchParams(location.search).get("sala");
+if (salaDoLink) setTimeout(() => entrarSalaOnline(salaDoLink, "auto"), 1200);
