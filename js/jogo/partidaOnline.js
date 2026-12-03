@@ -28,6 +28,8 @@ import { nomeDe, restanteChamada, posicaoNaFila } from "../sala/estadoSala.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
+import { registrarPartida, contarBatalhas, equipado } from "../perfil/perfil.js";
+import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 
 const COR_PT = { brancas: "brancas", pretas: "pretas" };
@@ -157,7 +159,10 @@ export class PartidaOnline {
         if (!id) return "Assento livre";
         return `${id === e.hostId ? "👑 " : ""}${nomeDe(e, id)}${id === this.cliente.meuId ? " (você)" : ""}`;
       };
-      this.painel.definirJogadores({ brancas: nome("brancas"), pretas: nome("pretas") });
+      // meu cartão mostra o avatar do perfil
+      const minhaCor = this.cliente.minhaCor;
+      this.painel.definirJogadores({ brancas: nome("brancas"), pretas: nome("pretas") },
+        { avatares: minhaCor ? { [minhaCor]: equipado("avatar").emoji } : {} });
       this.desenharSala();
     }
     if (primeira) {
@@ -186,6 +191,8 @@ export class PartidaOnline {
     const chave = p ? p.tabuleiro : "inicial";
     const est = this.estadoRegras();
     const nLances = p?.lances?.length || 0;
+    // Perfil: só paga moedas de uma partida que eu estava jogando (não de uma que já terminou quando entrei).
+    if (p && !p.resultado && this.cliente.minhaCor) this.jogueiEsta = this.cliente.minhaCor;
     if (this.regras.batalha && this.tratarRPG(est)) return; // a tela da batalha está no comando
     if (chave !== this.chaveExibida) {
       const pecas = this.regras.pecas(est);
@@ -485,6 +492,19 @@ export class PartidaOnline {
     const nomeV = res.vencedor ? nomeDe(e, e.mesa[res.vencedor]) : "";
     const icone = venci ? "🏆" : perdi ? "😵" : res.vencedor ? "🏆" : "🤝";
     const frase = venci ? "Você venceu!" : perdi ? "Não foi desta vez…" : res.vencedor ? `${nomeV} venceu!` : "Ninguém perdeu hoje.";
+    let blocoMoedas = "";
+    if (minha && this.jogueiEsta === minha) {
+      this.jogueiEsta = null;
+      const outra = minha === "brancas" ? "pretas" : "brancas";
+      const r = registrarPartida({
+        modo: "online", resultado: venci ? "vitoria" : perdi ? "derrota" : "empate",
+        adversario: e.mesa[outra] ? nomeDe(e, e.mesa[outra]) : "", motivo: textoResultado(res), tipoFim: res.tipo,
+        lances: p.lances?.length || 0,
+        batalhas: contarBatalhas(this.regras.historico?.(est), minha),
+        chave: `${e.hostId}:${hashTexto(p.tabuleiro)}:${res.tipo}`,
+      });
+      blocoMoedas = htmlRecompensa(r);
+    }
     const botoes = [{ texto: "Fechar", valor: "fechar", classe: "secundario" }];
     const gira = e.fila.length > 0;
     if (minha && e.mesa.brancas && e.mesa.pretas && !gira) botoes.push({ texto: "⚔ Revanche", valor: "revanche", classe: "primario" });
@@ -495,10 +515,11 @@ export class PartidaOnline {
       titulo: TITULO_RESULTADO[res.tipo] || "Fim de jogo",
       classe: "modal-fim",
       cancelar: ctrl.signal,
-      conteudo: `<div class="fim-icone ${perdi ? "aperto" : "trofeu"}">${icone}</div><p class="fim-texto"></p><p class="fim-motivo"></p>${gira ? `<p class="fim-gira">🔄 Tem gente na fila: a mesa vai girar</p>` : ""}`,
+      conteudo: `<div class="fim-icone ${perdi ? "aperto" : "trofeu"}">${icone}</div><p class="fim-texto"></p><p class="fim-motivo"></p>${blocoMoedas}${gira ? `<p class="fim-gira">🔄 Tem gente na fila: a mesa vai girar</p>` : ""}`,
       aoAbrir: (r) => {
         r.querySelector(".fim-texto").textContent = frase;
         r.querySelector(".fim-motivo").textContent = textoResultado(res);
+        animarRecompensa(r);
       },
       botoes,
     });
@@ -646,4 +667,11 @@ export class PartidaOnline {
     if (this.host) await this.host.encerrar();
     this.aoSair?.();
   }
+}
+
+/** Hash curto de um texto (identifica a partida sem guardar o estado inteiro). */
+function hashTexto(t) {
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
 }

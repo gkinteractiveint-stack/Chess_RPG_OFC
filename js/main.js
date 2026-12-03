@@ -18,6 +18,9 @@ import { HostSala } from "./sala/hostSala.js";
 import { ClienteSala } from "./sala/clienteSala.js";
 import { meuId } from "./sala/identidade.js";
 import { PartidaOnline } from "./jogo/partidaOnline.js";
+import { aplicarVisual } from "./perfil/perfil.js";
+import { iniciarPerfilUI } from "./ui/telaPerfil.js";
+import { iniciarNuvem } from "./perfil/nuvem.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -258,7 +261,7 @@ async function configurarBot() {
     tela: $("#tela-partida"),
     tempo: escolha.tempo,
     nomes: { [corHumano]: apelido, [corBot]: `Bot · ${nomeNivel}` },
-    bot: { cor: corBot, nivel: escolha.nivel },
+    bot: { cor: corBot, nivel: escolha.nivel, nome: nomeNivel },
     variante: escolha.variante,
     aoSair: voltarInicio,
   });
@@ -370,7 +373,10 @@ function voltarInicio() {
 
 /* ---------------------------------------------------------------- início */
 instalarDefsPecas();
+aplicarVisual(); // tabuleiro, peças e arena que o jogador equipou na loja
 montarInicio();
+iniciarPerfilUI({ apelido: () => $("#apelido").value.trim() });
+iniciarNuvem(); // quem já entrou com o Google reconecta sozinho e sincroniza o perfil
 rodarIntro().then(() => {
   rodarSplash();
   // Link de convite: index.html?sala=ABC123 entra direto na sala.

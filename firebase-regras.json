@@ -14,6 +14,14 @@
       }
     },
 
+    "perfis": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['v', 'moedas']) && newData.child('moedas').isNumber() && newData.child('moedas').val() >= 0 && newData.child('moedas').val() <= 1000000"
+      }
+    },
+
     "rooms": {
       "$sala": {
         ".read": "auth != null",

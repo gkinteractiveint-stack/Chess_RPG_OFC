@@ -38,11 +38,13 @@ export class PainelPartida {
 
   /**
    * @param {{brancas?:string, pretas?:string}} nomes
-   * @param {{bot?: string}} [o]  cor controlada pelo bot (ganha selo 🤖)
+   * @param {{bot?: string, avatares?: object}} [o]  cor do bot (ganha selo 🤖) e
+   *        avatares (emoji) por cor — o do jogador vem do perfil
    */
-  definirJogadores(nomes, { bot = null } = {}) {
+  definirJogadores(nomes, { bot = null, avatares = {} } = {}) {
     this.nomes = { ...this.nomes, ...nomes };
     this.corBot = bot;
+    this.avatares = avatares;
     this.desenharCartoes();
   }
 
@@ -63,7 +65,8 @@ export class PainelPartida {
       const c = this.cartoes[pos];
       c.dataset.cor = cor;
       c.innerHTML = `
-        <div class="avatar peca-estatica ${cor}">${svgPeca("k")}${this.corBot === cor ? `<span class="selo-bot">🤖</span>` : ""}</div>
+        ${this.avatares?.[cor] ? `<div class="avatar avatar-emoji"><span></span></div>`
+          : `<div class="avatar peca-estatica ${cor}">${svgPeca("k")}${this.corBot === cor ? `<span class="selo-bot">🤖</span>` : ""}</div>`}
         <div class="jogador-info">
           <div class="jogador-nome"><span></span><span class="bolhas" aria-label="pensando"><i></i><i></i><i></i></span></div>
           <div class="capturas"></div>
@@ -71,6 +74,7 @@ export class PainelPartida {
         </div>
         <div class="relogio"><span class="relogio-icone">⏱</span><span class="relogio-tempo">--:--</span></div>`;
       $(".jogador-nome span", c).textContent = this.nomes[cor]; // textContent: nomes vêm de usuários
+      if (this.avatares?.[cor]) $(".avatar-emoji span", c).textContent = this.avatares[cor];
       c.classList.toggle("pensando", this.pensando === cor);
       c.classList.remove("entrar"); void c.offsetWidth; c.classList.add("entrar");
     }

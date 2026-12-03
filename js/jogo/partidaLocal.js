@@ -31,6 +31,8 @@ import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
+import { registrarPartida, contarBatalhas, equipado } from "../perfil/perfil.js";
+import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
 
 const NOME_COR = { brancas: "Brancas", pretas: "Pretas" };
 const VALOR = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -85,6 +87,8 @@ export class PartidaLocal {
     tocarMusicaTabuleiro();
     this.pecasIniciais = regras.pecas(regras.estadoInicial());
     this.fimMostrado = false;
+    this.recompensa = undefined; // moedas desta partida (pagas uma vez só, mesmo se desfizer)
+    this.recompensaMostrada = false;
 
     if (!this.tabuleiro) {
       this.tabuleiro = new Tabuleiro(this.tela.querySelector("#tabuleiro"), {
@@ -103,7 +107,8 @@ export class PartidaLocal {
     this.tabuleiro.bloquear(false);
     this.tabuleiro.definirOrientacao(lado);
     this.painel.definirOrientacao(lado);
-    this.painel.definirJogadores(nomes, { bot: this.bot?.cor });
+    // Contra o bot, o cartão do jogador mostra o avatar do perfil.
+    this.painel.definirJogadores(nomes, { bot: this.bot?.cor, avatares: this.bot ? { [this.corHumano]: equipado("avatar").emoji } : {} });
     this.painel.definirPensando(null);
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
@@ -359,6 +364,8 @@ export class PartidaLocal {
     qtd = Math.min(qtd, n);
     this.motor.desfazer(qtd);
     this.fimMostrado = false;
+    this.recompensa = undefined; // moedas desta partida (pagas uma vez só, mesmo se desfizer)
+    this.recompensaMostrada = false;
     this.tabuleiro.limparFim();
     this.tabuleiro.bloquear(false);
     this.tabuleiro.render(this.motor.visao().pecas); // as peças deslizam de volta
@@ -388,6 +395,21 @@ export class PartidaLocal {
     const icone = botVenceu ? "🤖" : res.vencedor ? "🏆" : "🤝";
     const frase = botVenceu ? `<strong class="fim-nome"></strong> venceu desta vez!`
       : res.vencedor ? `<strong class="fim-nome"></strong> venceu!` : "Ninguém perdeu hoje.";
+    // Perfil: só partidas contra o bot contam (2 pessoas no mesmo aparelho, não).
+    if (this.bot && this.recompensa === undefined) {
+      const regras = this.motor.regras;
+      this.recompensa = registrarPartida({
+        modo: "bot", nivel: this.bot.nivel, nomeNivel: this.bot.nome,
+        resultado: humanoVenceu ? "vitoria" : botVenceu ? "derrota" : "empate",
+        adversario: this.config.nomes[this.bot.cor], motivo: textoResultado(res), tipoFim: res.tipo,
+        lances: this.motor.lances.length,
+        batalhas: contarBatalhas(regras.historico?.(this.motor.estado), this.corHumano),
+      });
+    }
+    // (desfez e terminou de novo: as moedas já foram pagas na primeira vez)
+    const blocoMoedas = !this.bot ? htmlRecompensa(null, "Partida local não vale moedas — jogue contra o bot ou online para ganhar 🪙")
+      : this.recompensaMostrada ? htmlRecompensa(null, "As moedas desta partida já foram recebidas ✔")
+      : htmlRecompensa(this.recompensa);
     const botoes = [
       { texto: "Ver tabuleiro", valor: "ver", classe: "secundario" },
       { texto: "Jogar de novo", valor: "nova", classe: "primario" },
@@ -398,13 +420,16 @@ export class PartidaLocal {
       conteudo: `
         <div class="fim-icone ${botVenceu ? "robo" : res.vencedor ? "trofeu" : "aperto"}">${icone}</div>
         <p class="fim-texto">${frase}</p>
-        <p class="fim-motivo"></p>`,
+        <p class="fim-motivo"></p>
+        ${blocoMoedas}`,
       classe: "modal-fim",
       botoes,
       aoAbrir: (raiz) => {
         const n = raiz.querySelector(".fim-nome");
         if (n) n.textContent = nome;
         raiz.querySelector(".fim-motivo").textContent = textoResultado(res);
+        if (!this.recompensaMostrada) animarRecompensa(raiz);
+        this.recompensaMostrada = Boolean(this.bot);
       },
     });
     if (escolha === "nova") this.novaPartida();

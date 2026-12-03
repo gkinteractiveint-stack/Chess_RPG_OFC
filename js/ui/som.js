@@ -75,6 +75,12 @@ const SONS = {
   cura: () => [784, 988, 1319].forEach((f, i) => tom(f, 0.3, "sine", 0.09, i * 0.09, 60)),
   escudo: () => { tom(520, 0.18, "triangle", 0.09, 0, 260); tom(780, 0.22, "sine", 0.06, 0.05); },
   morte: () => { tom(400, 0.6, "sawtooth", 0.07, 0, -360); ruido(0.5, 0.25, 900, 120); },
+
+  /* ----- Perfil e loja ----- */
+  // "plim" de moeda: duas notas agudas bem rápidas
+  moeda: () => { tom(1568, 0.08, "square", 0.05); tom(2093, 0.16, "square", 0.05, 0.07); },
+  // compra: caixa registradora + brilho subindo
+  compra: () => { toc(0.4, 2400); [988, 1319, 1760, 2349].forEach((f, i) => tom(f, 0.14, "triangle", 0.07, 0.05 + i * 0.05)); },
 };
 
 /** Ruído com filtro varrendo de "de" até "ate" Hz (golpes, explosões, vento). */
