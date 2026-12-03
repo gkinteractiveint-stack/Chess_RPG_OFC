@@ -28,7 +28,7 @@ import { abrirModal } from "../ui/modal.js";
 import { confete } from "../ui/efeitos.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
-import { mostrarFicha, perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
+import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
 
@@ -94,7 +94,6 @@ export class PartidaLocal {
         // Pode mexer quem estiver na vez — menos o bot, que joga sozinho.
         podeSelecionar: (_casa, peca) => !this.motor.resultado && !this.motor.pendencia && peca.cor === this.motor.vezDe && !this.vezDoBot(),
         aoJogar: (jogada) => (this.vezDoBot() ? false : this.jogar(jogada)),
-        aoInspecionar: (_casa, peca) => mostrarFicha(this.tela, peca),
       });
     }
     // Contra o bot, o humano fica sempre "sentado" do lado dele.

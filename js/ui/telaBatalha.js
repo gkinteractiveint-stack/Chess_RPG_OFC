@@ -22,6 +22,8 @@ import { tocarBatalha, tocarFanfarra, pararMusica } from "./musica.js";
 import { FICHAS, PODERES } from "../regras/rpgDados.js";
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Espera n quadros de tela (requestAnimationFrame). */
+const quadros = (n = 1) => new Promise((ok) => { const f = () => (--n <= 0 ? ok() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 const oposta = (c) => (c === "brancas" ? "pretas" : "brancas");
 const NOME_COR = { brancas: "Brancas", pretas: "Pretas" };
 const FEMININO = new Set(["r", "q"]);
@@ -96,7 +98,7 @@ export class TelaBatalha {
     this.hp = {};          // vida que está NA TELA (anda junto com as animações)
     this.els = {};
     const raiz = document.createElement("div");
-    raiz.className = `batalha${b.rei ? " real" : ""}`;
+    raiz.className = `batalha pre-intro${b.rei ? " real" : ""}`;
     raiz.setAttribute("role", "dialog");
     raiz.setAttribute("aria-label", "Batalha");
     raiz.innerHTML = `
@@ -113,8 +115,11 @@ export class TelaBatalha {
         <div class="bt-janela bt-lista bt-lista-dir"></div>
       </div>
       <div class="bt-intro">
-        <div class="bt-redemoinho"></div>
+        <div class="bt-lamina"></div><div class="bt-lamina l2"></div>
+        <div class="bt-cortina cima"></div><div class="bt-cortina baixo"></div>
+        <div class="bt-risco"></div>
         <div class="bt-intro-texto"><small></small><b></b><span></span></div>
+        <div class="bt-flash"></div>
       </div>
       <div class="bt-final" hidden></div>`;
     for (let i = 0; i < 14; i++) {
@@ -212,14 +217,22 @@ export class TelaBatalha {
     t.querySelector("small").textContent = b.rei ? "👑 O rei entrou na luta 👑" : "Contra-ataque!";
     t.querySelector("b").textContent = b.rei ? "BATALHA REAL" : "CONFRONTO";
     t.querySelector("span").textContent = `${esq} × ${dir}`;
+    // Espera o navegador pintar a arena uma vez ANTES de animar: assim o
+    // primeiro quadro (o mais pesado) não "come" o começo da animação.
+    await quadros(4);
+    if (this.raiz !== r) return;
     tocar("choque");
     tocarBatalha(b.rei ? "rei" : "normal");
-    r.classList.add("intro-ativa");
-    await espera(2100);
+    r.classList.replace("pre-intro", "intro-ativa");
+    await espera(1500);
     if (this.raiz !== r) return;
+    // cortinas abrem e as peças entram juntas
     r.classList.remove("intro-ativa");
-    r.classList.add("entrando");
-    await espera(900);
+    r.classList.add("intro-abre", "entrando");
+    await espera(600);
+    if (this.raiz !== r) return;
+    r.classList.remove("intro-abre");
+    await espera(350);
     r.classList.remove("entrando");
   }
 
@@ -480,12 +493,12 @@ export class TelaBatalha {
 
     const fanfarra = tocarFanfarra();
     const r = this.raiz;
-    await espera(1100);
+    await espera(700);
     if (this.raiz !== r) return;
     const btn = f.querySelector(".bt-continuar");
     btn.hidden = false;
     btn.focus();
     await Promise.race([fanfarra, new Promise((ok) => btn.addEventListener("click", ok, { once: true }))]);
-    pararMusica(700);
+    pararMusica(400);
   }
 }

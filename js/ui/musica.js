@@ -144,16 +144,27 @@ export async function tocarFanfarra() {
   const e = atual;
   if (!e) return;
   e.fanfarra = true;
-  await rampa(e.audio, 0, 220);
+  const a = e.audio, f = e.faixa;
+  await rampa(a, 0, 120);
   if (atual !== e) return;
-  e.audio.currentTime = e.faixa.fanfare;
-  e.audio.play().catch(() => {});
-  await rampa(e.audio, CONFIG.VOLUME_MUSICA, 120);
+  a.currentTime = f.fanfare;
+  a.play().catch(() => {});
+  await rampa(a, CONFIG.VOLUME_MUSICA, 80);
+  const fim = f.fim || a.duration || f.fanfare + 6;
   await new Promise((ok) => {
-    const fim = () => { e.audio.removeEventListener("ended", fim); ok(); };
-    e.audio.addEventListener("ended", fim);
+    let pronto = false;
+    const terminar = () => {
+      if (pronto) return;
+      pronto = true;
+      clearInterval(olho); clearTimeout(garantia);
+      a.removeEventListener("ended", terminar);
+      ok();
+    };
+    // termina quando o som da fanfarra acaba (sem esperar o silêncio do arquivo)
+    const olho = setInterval(() => { if (atual !== e || a.currentTime >= fim - 0.15) terminar(); }, 50);
+    a.addEventListener("ended", terminar);
     // garantia: se o navegador não tocar, não fica esperando para sempre
-    setTimeout(fim, Math.max(1000, (e.audio.duration - e.faixa.fanfare) * 1000 + 500) || 15000);
+    const garantia = setTimeout(terminar, (fim - f.fanfare) * 1000 + 800);
   });
 }
 

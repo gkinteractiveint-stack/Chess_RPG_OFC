@@ -34,8 +34,10 @@ export const CONFIG = {
    *  enquanto a luta dura, a música volta para "loop" antes de chegar lá; quando a luta
    *  acaba, pula direto para a fanfarra. Ajuste os segundos se o corte não ficar no ponto certo. */
   MUSICA_BATALHA: {
-    normal: { src: "assets/musica/Combate_pecas_normais.mp3", loop: 0, fanfare: 164.8 },
-    rei: { src: "assets/musica/Combate_rei_envolvido.mp3", loop: 0, fanfare: 164.8 },
+    // fanfare = segundo em que a fanfarra começa (2:53); fim = onde o som acaba
+    // (o arquivo tem silêncio depois disso, que não precisamos esperar).
+    normal: { src: "assets/musica/Combate_pecas_normais.mp3", loop: 0, fanfare: 173, fim: 178.3 },
+    rei: { src: "assets/musica/Combate_rei_envolvido.mp3", loop: 0, fanfare: 173, fim: 178.3 },
   },
   /** Online: segundos para decidir um confronto / escolher a ação na batalha.
    *  Se acabar, o host decide sozinho (deixa capturar / ação automática). */

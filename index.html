@@ -13,8 +13,14 @@
   <link rel="stylesheet" href="css/estilo.css" />
 </head>
 <body>
+  <!-- ============ INTRO (vídeo do estúdio) — toca ao abrir o app/site ============ -->
+  <div id="intro-video" aria-hidden="true">
+    <video src="assets/Intro/intro_gk.mp4" playsinline preload="auto" disablepictureinpicture></video>
+    <p class="intro-pular">toque para pular</p>
+  </div>
+
   <!-- ============ SPLASH ============ -->
-  <div id="splash" aria-hidden="true">
+  <div id="splash" class="espera" aria-hidden="true">
     <div class="splash-xadrez"></div>
     <div class="splash-brilho"></div>
     <div class="splash-pecas" id="splash-pecas"></div>

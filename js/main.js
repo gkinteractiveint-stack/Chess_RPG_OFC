@@ -28,8 +28,48 @@ const armazenamento = {
   gravar(chave, valor) { try { localStorage.setItem(chave, valor); } catch { /* segue sem salvar */ } },
 };
 
+/* ---------------------------------------------------------------- intro */
+/**
+ * Vídeo de abertura do estúdio. Toca toda vez que o app/site abre; um toque
+ * pula. Tenta com som; se o navegador bloquear som sem um toque antes, toca
+ * mudo. Se o vídeo não carregar, segue direto para o splash.
+ * @returns {Promise<void>} resolve quando a intro some
+ */
+function rodarIntro() {
+  const caixa = $("#intro-video");
+  const video = caixa?.querySelector("video");
+  if (!video) return Promise.resolve();
+  return new Promise((ok) => {
+    let saiu = false;
+    const sair = () => {
+      if (saiu) return;
+      saiu = true;
+      clearTimeout(garantia);
+      caixa.classList.add("saindo");
+      ok(); // o splash já começa por baixo enquanto o vídeo esmaece
+      setTimeout(() => { video.pause(); caixa.remove(); }, 600);
+    };
+    // se algo travar (rede lenta, codec), não prende ninguém na tela preta
+    let garantia = setTimeout(sair, 5000);
+    video.addEventListener("playing", () => {
+      caixa.classList.add("tocando");
+      clearTimeout(garantia);
+      garantia = setTimeout(sair, ((video.duration || 6) + 1.5) * 1000);
+    }, { once: true });
+    video.addEventListener("ended", sair);
+    video.addEventListener("error", sair);
+    caixa.addEventListener("pointerdown", sair);
+    video.muted = estaMudo();
+    video.play().catch(() => {
+      video.muted = true; // som bloqueado até o primeiro toque: toca mudo
+      video.play().catch(sair);
+    });
+  });
+}
+
 /* ---------------------------------------------------------------- splash */
 function rodarSplash() {
+  $("#splash").classList.remove("espera");
   const splash = $("#splash");
   // Peças que pulam em sequência
   $("#splash-pecas").innerHTML = ["r", "n", "b", "q", "k", "b", "n", "r"]
@@ -331,8 +371,9 @@ function voltarInicio() {
 /* ---------------------------------------------------------------- início */
 instalarDefsPecas();
 montarInicio();
-rodarSplash();
-
-// Link de convite: index.html?sala=ABC123 entra direto na sala.
-const salaDoLink = new URLSearchParams(location.search).get("sala");
-if (salaDoLink) setTimeout(() => entrarSalaOnline(salaDoLink, "auto"), 1200);
+rodarIntro().then(() => {
+  rodarSplash();
+  // Link de convite: index.html?sala=ABC123 entra direto na sala.
+  const salaDoLink = new URLSearchParams(location.search).get("sala");
+  if (salaDoLink) setTimeout(() => entrarSalaOnline(salaDoLink, "auto"), 1200);
+});

@@ -1,6 +1,5 @@
 /**
  * rpgUI.js — Pedaços de interface do Xadrez RPG fora da batalha:
- *   mostrarFicha()        cartão com vida/ataque/poder ao tocar numa peça
  *   perguntarConfronto()  "Investida! Confrontar?" para o dono da peça atacada
  *   abrirRegras()         janela com as regras e a tabela de fichas
  * Só lê dados (rpgDados.js); quem decide é o controlador da partida.
@@ -14,30 +13,6 @@ import { nomeUnidade, ehFeminino } from "./telaBatalha.js";
 const artigo = (tipo, maiuscula) => (ehFeminino(tipo) ? "a" : "o")[maiuscula ? "toUpperCase" : "toLowerCase"]();
 import { FICHAS, PODERES, REGRAS_RPG } from "../regras/rpgDados.js";
 
-
-/** Cartão flutuante sobre o tabuleiro com a ficha da peça (some sozinho). */
-export function mostrarFicha(tela, peca) {
-  if (!peca?.hpMax) return;
-  const moldura = tela.querySelector(".moldura-tabuleiro");
-  moldura.querySelector(".ficha-peca")?.remove();
-  const f = FICHAS[peca.tipo], P = PODERES[f.poder];
-  const el = document.createElement("div");
-  el.className = "ficha-peca";
-  el.innerHTML = `
-    <span class="ficha-arte peca-estatica ${peca.cor}">${svgPeca(peca.tipo)}</span>
-    <div>
-      <b>${nomeUnidade(peca.tipo, peca.cor)}</b>
-      <div class="ficha-hp" style="--vida:${peca.hp / peca.hpMax}"><i></i></div>
-      <div class="ficha-stats"><span>❤ ${peca.hp}/${peca.hpMax}</span><span>⚔ ${f.atk}</span><span>💨 ${f.vel}</span></div>
-      <div class="ficha-poder">${P.icone} ${P.nome} — <small>${P.desc}</small></div>
-    </div>`;
-  moldura.appendChild(el);
-  clearTimeout(moldura._tFicha);
-  moldura._tFicha = setTimeout(() => {
-    el.classList.add("saindo");
-    setTimeout(() => el.remove(), 260);
-  }, 2600);
-}
 
 function membros(lista) {
   return lista.map((m) => `
@@ -113,7 +88,7 @@ export function abrirRegras() {
         <tr><th>Peça</th><th>❤ Vida</th><th>⚔ Ataque</th><th>💨 Vel.</th><th>Poder</th></tr>
         ${linhas}
       </table>
-      <p><small>Dica: toque em qualquer peça para ver a ficha e a vida dela.</small></p>
+      <p><small>A barrinha embaixo de cada peça mostra a vida que ela ainda tem.</small></p>
     </div>`,
     botoes: [{ texto: "Bora jogar!", valor: true, classe: "primario" }],
   });

@@ -27,7 +27,7 @@ import { criarRelogio } from "./relogio.js";
 import { nomeDe, restanteChamada, posicaoNaFila } from "../sala/estadoSala.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
-import { mostrarFicha, perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
+import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 
 const COR_PT = { brancas: "brancas", pretas: "pretas" };
@@ -63,7 +63,6 @@ export class PartidaOnline {
       jogadasLegais: (casa) => (this.possoJogar() ? this.regras.jogadasLegais(this.estadoRegras(), casa) : []),
       podeSelecionar: (_c, peca) => this.possoJogar() && peca.cor === this.cliente.minhaCor,
       aoJogar: (j) => this.jogar(j),
-      aoInspecionar: (_c, peca) => mostrarFicha(this.tela, peca),
     });
     this.batalha = new TelaBatalha({
       aoComando: (acao) => this.cliente.responder(acao),

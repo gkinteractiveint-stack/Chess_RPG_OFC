@@ -19,7 +19,7 @@
  *   jogadasLegais(casa)         → [{de, para, captura, promocao, opcoesPromocao}]
  *   podeSelecionar(casa, peca)  → bool  (de quem é a vez / quem sou eu)
  *   aoJogar({de, para, promocao}) → bool | Promise<bool>  (false = rejeitada, peça volta)
- *   aoInspecionar(casa, peca)   → tocou numa peça (sua ou não): mostra a ficha (modo RPG)
+ *   aoInspecionar(casa, peca)   → tocou numa peça (sua ou não) — opcional
  *
  * Peças com { hp, hpMax } (modo RPG) ganham uma barrinha de vida quando feridas.
  */
