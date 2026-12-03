@@ -15,6 +15,7 @@ import { escolherFoto } from "./recorteFoto.js";
 import { estadoNuvem, aoMudarNuvem, entrarComGoogle, sairDaConta } from "../perfil/nuvem.js";
 import { svgPeca } from "./pecas.js";
 import { cenaHtml } from "./cenas.js";
+import { modoGraficos, definirModoGraficos } from "./desempenho.js";
 import { tocar } from "./som.js";
 import { toast } from "./toast.js";
 
@@ -179,6 +180,15 @@ class PainelPerfil {
         <ul class="perfil-historico">${hist}</ul>
       </section>
 
+      <section class="perfil-caixa perfil-graficos">
+        <h3>⚙ Gráficos</h3>
+        <div class="chips">
+          ${[["auto", "⚡ Automático"], ["leve", "🔋 Leve"], ["bonito", "✨ Bonito"]].map(([v, t]) =>
+            `<label class="chip"><input type="radio" name="graficos" value="${v}"${modoGraficos() === v ? " checked" : ""}><span>${t}</span></label>`).join("")}
+        </div>
+        <p class="perfil-dica">Automático liga o modo leve sozinho se o aparelho começar a travar. Leve tira desfoques e efeitos decorativos para rodar liso em celular mais simples.</p>
+      </section>
+
       <section class="perfil-caixa perfil-loja-chamada">
         <div><h3>🛒 Lojinha</h3><p>Tabuleiros, peças, arenas de batalha, avatares e títulos.</p></div>
         <button class="botao primario" data-ir="loja">Ver a loja</button>
@@ -187,6 +197,9 @@ class PainelPerfil {
     $(".perfil-avatar", this.corpo).onclick = () => { this.cat = "avatar"; this.trocar("loja"); };
     $(".perfil-titulo", this.corpo).onclick = () => { this.cat = "titulo"; this.trocar("loja"); };
     $("[data-ir=loja]", this.corpo).onclick = () => { tocar("pop"); this.trocar("loja"); };
+    this.corpo.querySelectorAll("input[name=graficos]").forEach((r) => {
+      r.onchange = () => { tocar("pop"); definirModoGraficos(r.value); };
+    });
     this.pintarNuvem();
   }
 

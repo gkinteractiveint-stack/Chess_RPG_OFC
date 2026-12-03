@@ -21,6 +21,7 @@ import { PartidaOnline } from "./jogo/partidaOnline.js";
 import { aplicarVisual } from "./perfil/perfil.js";
 import { iniciarPerfilUI } from "./ui/telaPerfil.js";
 import { iniciarNuvem } from "./perfil/nuvem.js";
+import { iniciarDesempenho } from "./ui/desempenho.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -405,6 +406,7 @@ aplicarVisual(); // tabuleiro, peças e arena que o jogador equipou na loja
 montarInicio();
 iniciarPerfilUI({ apelido: () => $("#apelido").value.trim() });
 iniciarNuvem(); // quem já entrou com o Google reconecta sozinho e sincroniza o perfil
+iniciarDesempenho(); // modo leve automático para celulares mais fracos
 rodarIntro().then(() => {
   rodarSplash();
   // Link de convite: index.html?sala=ABC123 entra direto na sala.

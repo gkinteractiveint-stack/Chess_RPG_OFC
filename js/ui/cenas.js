@@ -95,7 +95,7 @@ function estadio() {
       <rect x="10" y="2" width="24" height="10" rx="2" fill="#fffbe0"/><rect x="366" y="2" width="24" height="10" rx="2" fill="#fffbe0"/>`)
     + `<svg class="cena-bandeirolas" viewBox="0 0 420 30" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6 Q210 30 420 6" stroke="#fff" stroke-opacity=".6" fill="none"/>${flamulas}</svg>`
     + `<div class="cena-refletor esq"></div><div class="cena-refletor dir"></div>`
-    + particulas("cena-confete", 16, 6, (i) => `;--c:${cores[i % cores.length]}`);
+    + particulas("cena-confete", 12, 6, (i) => `;--c:${cores[i % cores.length]}`);
 }
 
 function sakura() {
@@ -109,8 +109,8 @@ function sakura() {
       <path fill="#5a2a6e" opacity=".55" d="M0 74 Q80 56 160 70 Q240 56 320 70 Q370 62 400 70 V100 H0Z"/>
       ${arvore(40, 1)}${arvore(345, 1.15)}${arvore(150, 0.6)}
       <path fill="#3a1a3e" d="M0 90 Q100 82 200 90 Q300 82 400 90 V100 H0Z"/>`)
-    + particulas("cena-petala", 18, 7)
-    + particulas("cena-brilho", 7, 8);
+    + particulas("cena-petala", 12, 7)
+    + particulas("cena-brilho", 5, 8);
 }
 
 function bizarro() {

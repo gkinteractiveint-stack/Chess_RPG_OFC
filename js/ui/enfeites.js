@@ -57,21 +57,29 @@ function olhosAnime(tipo) {
 
 /** Faíscas de anime piscando em volta da peça. */
 const ESTRELA = "M0 -6 C.7 -1.3 1.3 -.7 6 0 C1.3 .7 .7 1.3 0 6 C-.7 1.3 -1.3 .7 -6 0 C-1.3 -.7 -.7 -1.3 0 -6 Z";
-function faiscas() {
+/* Desempenho: cada faísca é uma animação dentro do SVG (o navegador redesenha
+   a peça a cada quadro). Rei e dama ganham três; torre, bispo e cavalo, uma;
+   peão nenhuma. Assim o tabuleiro cheio tem ~24 em vez de ~100. */
+const QTD_FAISCAS = { k: 3, q: 3, r: 1, b: 1, n: 1 };
+function faiscas(tipo) {
+  const n = QTD_FAISCAS[tipo] ?? 0;
+  if (!n) return "";
   return `<g class="enf-faiscas">
-    <g transform="translate(22 30) scale(.9)"><path class="enf-faisca" d="${ESTRELA}"/></g>
+    <g transform="translate(22 30) scale(.9)"><path class="enf-faisca" d="${ESTRELA}"/></g>${n > 1 ? `
     <g transform="translate(79 22) scale(.65)"><path class="enf-faisca f2" d="${ESTRELA}"/></g>
-    <g transform="translate(80 58) scale(.5)"><path class="enf-faisca f3" d="${ESTRELA}"/></g>
+    <g transform="translate(80 58) scale(.5)"><path class="enf-faisca f3" d="${ESTRELA}"/></g>` : ""}
   </g>`;
 }
 
 /** "ゴゴゴ" subindo + hachuras de mangá. */
-function bizarro() {
+function bizarro(tipo) {
+  // mesma ideia das faíscas: só as peças grandes têm as letras animadas
+  const n = QTD_FAISCAS[tipo] ?? 0;
   return `<g class="enf-bizarro">
-    <path class="enf-hachura" d="M58 62 l7 -7 M60 68 l7 -7 M60 74 l6 -6 M57 56 l5 -5"/>
-    <g transform="translate(80 26) rotate(-12)"><text class="enf-go" font-size="17">ゴ</text></g>
+    <path class="enf-hachura" d="M58 62 l7 -7 M60 68 l7 -7 M60 74 l6 -6 M57 56 l5 -5"/>${n ? `
+    <g transform="translate(80 26) rotate(-12)"><text class="enf-go" font-size="17">ゴ</text></g>` : ""}${n > 1 ? `
     <g transform="translate(86 46) rotate(8)"><text class="enf-go g2" font-size="12">ゴ</text></g>
-    <g transform="translate(16 20) rotate(-6)"><text class="enf-go g3" font-size="10">ゴ</text></g>
+    <g transform="translate(16 20) rotate(-6)"><text class="enf-go g3" font-size="10">ゴ</text></g>` : ""}
   </g>`;
 }
 
@@ -112,9 +120,9 @@ export function enfeite(tipo, estilo) {
     case "rosto":
       return ROSTO[tipo] || tipo === "n" ? rostinho(tipo) : "";
     case "anime":
-      return (ROSTO[tipo] || tipo === "n" ? olhosAnime(tipo) : "") + faiscas();
+      return (ROSTO[tipo] || tipo === "n" ? olhosAnime(tipo) : "") + faiscas(tipo);
     case "bizarro":
-      return bizarro();
+      return bizarro(tipo);
     case "medieval":
       if (tipo === "p") return ELMO;
       if (tipo === "n") return PLUMA_CAVALO;

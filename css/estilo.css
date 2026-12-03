@@ -879,6 +879,7 @@ body.pronto .modo + .modo { animation-delay: .35s; }
     animation: pausa-respira 1.6s ease-in-out infinite;
   }
   .pausa-icone i:nth-child(2) { animation-delay: .2s; }
+  #tela-partida:not(.pausa-aberta) .pausa-icone i { animation-play-state: paused; }
   @keyframes pausa-respira { 50% { transform: scaleY(.78); opacity: .75; } }
   .pausa-titulo {
     margin: 0; font-family: var(--fonte-titulo); font-size: 40px; letter-spacing: 6px; text-transform: uppercase;
@@ -1008,6 +1009,10 @@ body.pronto .modo + .modo { animation-delay: .35s; }
    19) Tela de batalha por turnos (visão lateral)
    ========================================================================== */
 body.em-batalha { overflow: hidden; }
+/* Desempenho: a batalha é opaca e cobre tudo. Sem isto o navegador continuava
+   desenhando a partida inteira por baixo (relógios, avatar pulando...) a cada quadro. */
+body.em-batalha #app, body.em-batalha .topo { visibility: hidden; }
+body.em-batalha #app *, body.em-batalha .topo * { animation-play-state: paused !important; }
 .batalha {
   --azul-janela: linear-gradient(180deg, #2a3f9e 0%, #18276e 55%, #101a52 100%);
   position: fixed; inset: 0; z-index: 9000; display: flex; flex-direction: column;
@@ -1769,16 +1774,17 @@ body.com-perfil { overflow: hidden; }
 @keyframes cena-gogo { 0%, 100% { transform: translateX(0) scale(1); } 50% { transform: translateX(.8cqh) scale(1.08); } }
 
 /* terra dos rostinhos */
-.cena-nuvem { position: absolute; width: 16cqh; height: 6cqh; border-radius: 6cqh; background: #fff; box-shadow: 0 .6cqh 0 rgba(0,0,0,.06);
+.cena-nuvem { position: absolute; left: 0; will-change: transform; width: 16cqh; height: 6cqh; border-radius: 6cqh; background: #fff; box-shadow: 0 .6cqh 0 rgba(0,0,0,.06);
   animation: cena-nuvem 46s linear infinite; }
 .cena-nuvem::before, .cena-nuvem::after { content: ""; position: absolute; border-radius: 50%; background: #fff; }
 .cena-nuvem::before { width: 7cqh; height: 7cqh; left: 2.5cqh; top: -3.5cqh; }
 .cena-nuvem::after { width: 5.5cqh; height: 5.5cqh; left: 8cqh; top: -2.4cqh; }
-.cena-nuvem.a { top: 8%; animation-delay: -6s; } .cena-nuvem.b { top: 20%; animation-delay: -22s; transform: scale(.8); } .cena-nuvem.c { top: 4%; animation-delay: -36s; }
+.cena-nuvem.a { top: 8%; animation-delay: -6s; } .cena-nuvem.b { top: 20%; animation-delay: -22s; --e: .8; } .cena-nuvem.c { top: 4%; animation-delay: -36s; }
 .cena-nuvem .olho { z-index: 1; width: .9cqh; height: 1.2cqh; border-radius: 50%; background: #5a3a4a; left: 6cqh; top: 1.6cqh; }
 .cena-nuvem .olho.d { left: 9cqh; }
 .cena-nuvem .sorriso { z-index: 1; width: 2.4cqh; height: 1.2cqh; left: 6.6cqh; top: 2.9cqh; border: .35cqh solid #5a3a4a; border-top: 0; border-radius: 0 0 2cqh 2cqh; }
-@keyframes cena-nuvem { from { left: -20cqh; } to { left: 110%; } }
+/* translate em vez de left: anima na GPU, sem recalcular o layout a cada quadro */
+@keyframes cena-nuvem { from { transform: translateX(-20cqh) scale(var(--e, 1)); } to { transform: translateX(110cqw) scale(var(--e, 1)); } }
 .cena-bolha { top: var(--horizonte); width: 1.8cqh; height: 1.8cqh; border-radius: 50%; border: .25cqh solid rgba(255,255,255,.8);
   background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.7), rgba(255,255,255,.08) 60%); opacity: 0;
   animation: cena-subir var(--d) ease-out var(--a) infinite; }
@@ -1793,3 +1799,38 @@ body.com-perfil { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .cena *, .cena-silhueta * { animation: none !important; }
 }
+
+/* ==========================================================================
+   24) Modo leve (ui/desempenho.js): celulares mais fracos
+   Liga sozinho quando o aparelho não aguenta ~40 fps (ou pela escolha no perfil).
+   Tira o que custa caro para desenhar e não muda nada do jogo em si.
+   ========================================================================== */
+/* desfoque do fundo é o efeito mais caro em GPU fraca: vira fundo sólido */
+html.leve *, html.leve *::before, html.leve *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.leve .topo { background: rgba(14, 17, 32, .97); }
+html.leve .menu-pausa { background: rgba(6, 8, 18, .95); }
+html.leve .toast { background: rgb(32, 38, 74); }
+html.leve .recorte-fundo, html.leve .promocao-fundo { background: rgba(5, 6, 13, .88); }
+/* sombras com filter: redesenhadas sempre que a peça mexe */
+html.leve .peca-svg, html.leve .bt-sprite, html.leve .bt-intro-texto b { filter: none !important; }
+/* animações decorativas das peças (bocas, olhos, faíscas, ゴ, bandeirinhas) */
+html.leve .enf-boca, html.leve .enf-olhos, html.leve .enf-faisca, html.leve .enf-go,
+html.leve .enf-flamula, html.leve .cena-flamula { animation: none !important; }
+/* cenários: menos partículas e nada de neblina/chuva se movendo */
+html.leve .cena i:nth-of-type(n+6) { display: none; }
+html.leve .cena-nevoa, html.leve .cena-chuva, html.leve .cena-refletor, html.leve .cena-bandeirolas,
+html.leve .cena-gogo b, html.leve .cena-janelas, html.leve .cena-holofote.h2 { animation: none !important; }
+html.leve .bt-brasas i:nth-child(n+6) { display: none; }
+/* telas fora do jogo */
+html.leve .flutuantes { display: none; }
+html.leve .cartao-jogador.ativo .avatar { animation: none; }
+html.leve .status[data-tipo="xeque"] { animation: status-pop .45s var(--mola); box-shadow: 0 0 18px rgba(255, 77, 109, .6); }
+
+/* Miniaturas da loja: são 8 cenários animando ao mesmo tempo, então cada um
+   mostra só algumas partículas (a arena de verdade, na batalha, tem todas). */
+.vit-arena .cena i:nth-of-type(n+5) { display: none; }
+
+/* seletor de gráficos no perfil: três opções lado a lado */
+.perfil-graficos .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.perfil-graficos .chip span { display: flex; justify-content: center; width: 100%; box-sizing: border-box; padding: 9px 6px; font-size: 14px; white-space: nowrap; }
+.perfil-graficos .chip input:checked + span { transform: none; }
