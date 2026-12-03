@@ -163,7 +163,7 @@ input { font: inherit; }
 }
 .inicio { position: relative; max-width: 1000px; margin: 0 auto; padding: clamp(28px, 6vh, 70px) 20px 40px; }
 .heroi { text-align: center; margin-bottom: 36px; }
-.heroi-titulo { font-family: var(--fonte-titulo); font-size: clamp(36px, 6.4vw, 66px); line-height: 1.05; margin: 0 0 14px; }
+.heroi-titulo { font-family: var(--fonte-titulo); font-size: clamp(36px, 6.4vw, 66px); line-height: 1.05; margin: 0 0 28px; }
 .heroi-titulo span {
   background: linear-gradient(90deg, var(--ouro), #ff9e6d, #c77dff, var(--azul), var(--ouro));
   background-size: 300% 100%;
@@ -244,8 +244,9 @@ body.pronto .modo + .modo { animation-delay: .35s; }
   box-shadow: 0 0 0 2px rgba(0,0,0,.35);
 }
 .casa { position: relative; }
-.casa.clara { background: linear-gradient(135deg, color-mix(in srgb, var(--casa-clara) 70%, #fff), var(--casa-clara)); }
-.casa.escura { background: linear-gradient(135deg, color-mix(in srgb, var(--casa-escura) 88%, #fff), var(--casa-escura)); }
+/* --casa-tex-*: textura do tabuleiro comprado na loja (desenho por cima da cor) */
+.casa.clara { background: var(--casa-tex-clara, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-clara) 70%, #fff), var(--casa-clara)); }
+.casa.escura { background: var(--casa-tex-escura, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-escura) 88%, #fff), var(--casa-escura)); }
 .casa::before, .casa::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
 .casa.ultimo::before { background: rgba(255, 214, 10, 0.42); animation: ultimo-entra .35s ease-out; }
 @keyframes ultimo-entra { from { background: rgba(255, 214, 10, 0.85); } }
@@ -325,6 +326,9 @@ body.pronto .modo + .modo { animation-delay: .35s; }
 .pretas .pc-olho { fill: #e4e7f3; }
 .pretas .pc-joia { fill: var(--pc-joia-pretas, url(#g-joia-pretas)); stroke: #050507; }
 .pretas .pc-letra { fill: #e4e7f3; }
+/* pé da peça: liso na cor do lado (estampas como bandeira/camuflado ficam só no corpo) */
+.brancas .pc-pe { fill: var(--pc-pe-brancas, var(--pc-brancas, url(#g-brancas))); }
+.pretas .pc-pe { fill: var(--pc-pe-pretas, var(--pc-pretas, url(#g-pretas))); }
 .peca-estatica svg { display: block; }
 
 /* ---------- 9) Animações das peças ---------- */
@@ -1335,24 +1339,10 @@ body.em-batalha { overflow: hidden; }
 @keyframes moeda-brilha { from { color: #fff; text-shadow: 0 0 12px var(--ouro); } }
 @media (max-width: 520px) { .carteira { padding-right: 10px; gap: 6px; } .carteira-avatar { width: 30px; height: 30px; } }
 
-/* ---- resumo na tela inicial ---- */
-.perfil-resumo {
-  display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 12px; border-radius: var(--raio);
-  background: var(--painel); border: 1px solid var(--borda); max-width: 460px;
-}
-.perfil-resumo button { background: none; border: 0; cursor: pointer; padding: 0; text-align: left; }
-.resumo-avatar { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 50%; font-size: 28px; line-height: 1;
-  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.18), rgba(255,255,255,.04)); box-shadow: inset 0 0 0 2px rgba(255, 209, 102, .5); transition: transform .25s var(--mola); }
-.resumo-avatar:hover { transform: scale(1.1) rotate(-6deg); }
-.resumo-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.resumo-titulo { font-family: var(--fonte-titulo); font-size: 16px; color: var(--ouro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.resumo-placar { font-size: 13px; font-weight: 800; color: var(--texto-2); }
-.resumo-placar .v, .perfil-grade .v b, .perfil-tabela .v, .perfil-online .v b { color: var(--verde); }
-.resumo-placar .d, .perfil-grade .d b, .perfil-tabela .d, .perfil-online .d b { color: var(--vermelho); }
-.resumo-placar .e, .perfil-grade .e b, .perfil-tabela .e, .perfil-online .e b { color: var(--azul); }
-.resumo-moedas { font-weight: 800; white-space: nowrap; }
-.resumo-moedas b { color: var(--ouro); }
-.perfil-resumo .resumo-loja { flex: none; padding: 8px 12px; }
+/* ---- cores de vitória / derrota / empate ---- */
+.perfil-grade .v b, .perfil-tabela .v, .perfil-online .v b { color: var(--verde); }
+.perfil-grade .d b, .perfil-tabela .d, .perfil-online .d b { color: var(--vermelho); }
+.perfil-grade .e b, .perfil-tabela .e, .perfil-online .e b { color: var(--azul); }
 
 /* ---- painel em tela cheia ---- */
 body.com-perfil { overflow: hidden; }
@@ -1500,8 +1490,8 @@ body.com-perfil { overflow: hidden; }
 .item-vitrine { aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: rgba(0,0,0,.25); }
 /* miniaturas */
 .vit-tabuleiro { position: relative; width: 78%; aspect-ratio: 1; display: grid; grid-template-columns: repeat(4, 1fr); border-radius: 6px; overflow: hidden; box-shadow: 0 6px 14px rgba(0,0,0,.4); }
-.vit-tabuleiro i.clara { background: linear-gradient(135deg, color-mix(in srgb, var(--casa-clara) 70%, #fff), var(--casa-clara)); }
-.vit-tabuleiro i.escura { background: linear-gradient(135deg, color-mix(in srgb, var(--casa-escura) 88%, #fff), var(--casa-escura)); }
+.vit-tabuleiro i.clara { background: var(--casa-tex-clara, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-clara) 70%, #fff), var(--casa-clara)); }
+.vit-tabuleiro i.escura { background: var(--casa-tex-escura, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-escura) 88%, #fff), var(--casa-escura)); }
 .vit-tabuleiro .peca-estatica { position: absolute; width: 25%; height: 25%; }
 .vit-tabuleiro .brancas { left: 25%; top: 50%; } .vit-tabuleiro .pretas { left: 50%; top: 25%; }
 .vit-pecas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; width: 74%; }
@@ -1541,3 +1531,229 @@ body.com-perfil { overflow: hidden; }
 
 /* ---- avatar do perfil no cartão do jogador ---- */
 .avatar.avatar-emoji { display: grid; place-items: center; font-size: 24px; line-height: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.18), rgba(255,255,255,.04)); box-shadow: inset 0 0 0 2px rgba(255, 209, 102, .55); }
+
+/* ---------- 21) Avatar com foto própria + recorte ---------- */
+.avatar-foto { width: 100%; height: 100%; display: block; border-radius: 50%; object-fit: cover; pointer-events: none; user-select: none; }
+.carteira-avatar.com-foto, .perfil-avatar.com-foto { overflow: visible; padding: 0; }
+.carteira-avatar .avatar-foto { box-shadow: 0 0 0 2px var(--ouro); }
+.perfil-avatar.com-foto .avatar-foto { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); }
+.avatar.avatar-emoji span { display: grid; place-items: center; width: 100%; height: 100%; }
+.avatar.avatar-emoji .avatar-foto { width: calc(100% - 4px); height: calc(100% - 4px); }
+.vit-foto { width: 64%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  box-shadow: 0 0 0 3px var(--ouro), 0 8px 18px rgba(0,0,0,.4); }
+.vit-foto img { width: 100%; height: 100%; object-fit: cover; }
+.vit-foto.vazia { box-shadow: none; border: 3px dashed rgba(255,255,255,.35); background: rgba(255,255,255,.05); }
+.vit-foto.vazia span { font-size: clamp(30px, 6vw, 40px); filter: none; }
+.item-botoes { display: flex; gap: 6px; }
+.item-botoes .botao:first-child { flex: 1; }
+.item .item-botoes .botao:last-child { width: auto; flex: none; padding-inline: 10px; }
+
+.recorte-fundo {
+  position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: 16px;
+  background: rgba(6, 8, 18, .78); backdrop-filter: blur(6px); animation: recorte-entra .25s var(--suave) both;
+}
+.recorte-fundo.saindo { animation: recorte-sai .2s ease both; }
+@keyframes recorte-entra { from { opacity: 0; } }
+@keyframes recorte-sai { to { opacity: 0; } }
+.recorte-janela {
+  width: min(380px, 100%); padding: 22px; border-radius: 22px; text-align: center;
+  background: linear-gradient(180deg, #1c2140, #141831); border: 1px solid var(--borda); box-shadow: var(--sombra);
+  animation: recorte-sobe .35s var(--mola) both;
+}
+@keyframes recorte-sobe { from { transform: translateY(16px) scale(.96); } }
+.recorte-janela h2 { margin: 0; font-family: var(--fonte-titulo); font-size: 24px; }
+.recorte-janela p { margin: 4px 0 16px; color: var(--texto-2); font-size: 14px; }
+.recorte-area {
+  position: relative; width: min(280px, 72vw); aspect-ratio: 1; margin: 0 auto; overflow: hidden; border-radius: 18px;
+  background: #0b0e1d; cursor: grab; touch-action: none; user-select: none;
+}
+.recorte-area.arrastando { cursor: grabbing; }
+.recorte-area img { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: center; pointer-events: none; }
+/* escurece tudo fora do círculo, que é o que vira avatar */
+.recorte-mascara { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(6, 8, 18, .62), inset 0 0 0 3px var(--ouro); pointer-events: none; }
+.recorte-zoom { display: flex; align-items: center; gap: 10px; margin: 16px 4px 4px; color: var(--texto-2); font-weight: 800; }
+.recorte-zoom input { flex: 1; accent-color: var(--ouro); }
+.recorte-botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
+.recorte-botoes [data-r=remover] { flex-basis: 100%; order: 3; background: none; color: var(--vermelho); box-shadow: none; }
+
+/* ---------- 22) Enfeites das peças da lojinha (ui/enfeites.js) ---------- */
+.peca-svg { overflow: visible; }
+/* só nos elementos animados (os grupos posicionados usam o atributo transform, que a origem afetaria) */
+.enf-boca, .enf-olhos, .enf-faisca, .enf-go, .enf-flamula { transform-box: fill-box; transform-origin: center; }
+
+/* rostinhos: olhos piscam, boca fala (pausas longas = pouco trabalho por quadro) */
+.enf-olho { fill: #2b1d14; }
+.pretas .enf-olho { fill: #1a0d33; }
+.enf-luz { fill: #fff; }
+.enf-bochecha { fill: #ff7aa2; opacity: .55; }
+.enf-boca { fill: #8a1f3d; stroke: #3a0d1c; stroke-width: .8; transform-origin: center top; animation: enf-falar 3.2s steps(1, end) var(--d, 0s) infinite; }
+.enf-olhos { animation: enf-piscar 4.6s steps(1, end) var(--d, 0s) infinite; }
+@keyframes enf-falar {
+  0%, 46%, 100% { transform: scaleY(.3); }
+  50% { transform: scaleY(1); } 56% { transform: scaleY(.45); } 62% { transform: scaleY(.95); }
+  68% { transform: scaleY(.35); } 74% { transform: scaleY(.85); } 80% { transform: scaleY(.3); }
+}
+@keyframes enf-piscar { 0%, 100% { transform: none; } 94% { transform: scaleY(.12); } 97% { transform: none; } }
+
+/* anime: olhos brilhantes + faíscas */
+.enf-anime-olho { fill: #1d1030; }
+.enf-anime-iris { fill: #ff4fa3; }
+.pretas .enf-anime-iris { fill: #3ee6ff; }
+.enf-anime-boca { fill: none; stroke: #5a1630; stroke-width: 1.1; stroke-linecap: round; }
+.pretas .enf-anime-boca { stroke: #e8e6ff; }
+.enf-blush path, .enf-blush { stroke: #ff5c93; stroke-width: 1.1; stroke-linecap: round; fill: none; opacity: .8; }
+.enf-faisca { fill: #fff; stroke: #ffd6f0; stroke-width: .6; opacity: 0; animation: enf-faisca 2.8s ease-in-out var(--d, 0s) infinite; }
+.pretas .enf-faisca { stroke: #a8f0ff; }
+.enf-faisca.f2 { animation-delay: calc(var(--d, 0s) - .9s); }
+.enf-faisca.f3 { animation-delay: calc(var(--d, 0s) - 1.8s); }
+@keyframes enf-faisca { 0%, 60%, 100% { opacity: 0; transform: scale(.2) rotate(0deg); } 75% { opacity: 1; transform: scale(1) rotate(45deg); } }
+.estilo-anime .pc-corpo { stroke: #4a1d5c; }
+.pretas .estilo-anime .pc-corpo { stroke: #0b0930; }
+.estilo-anime .pc-brilho { opacity: 1; }
+
+/* ameaça bizarra: contorno grosso, hachuras e ゴゴゴ subindo */
+.estilo-bizarro .pc-corpo { stroke-width: 3.4; stroke: #1a0024; }
+.enf-hachura { stroke: #1a0024; stroke-width: 1.4; stroke-linecap: round; opacity: .55; }
+.enf-go {
+  font-family: "Hiragino Kaku Gothic Pro", "Yu Gothic", "Meiryo", "Noto Sans JP", sans-serif; font-weight: 900;
+  fill: #b02bd6; stroke: #1a0024; stroke-width: 1; paint-order: stroke;
+  animation: enf-go 2.6s steps(6, end) var(--d, 0s) infinite;
+}
+.pretas .enf-go { fill: #ffcb3d; }
+.enf-go.g2 { animation-delay: calc(var(--d, 0s) - .8s); }
+.enf-go.g3 { animation-delay: calc(var(--d, 0s) - 1.6s); }
+@keyframes enf-go { 0% { opacity: 0; transform: translateY(4px) scale(.8); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px) scale(1.1); } }
+
+/* medieval */
+.enf-metal { fill: url(#g-brancas-pc-medieval); stroke: #2b2723; stroke-width: 2.2; }
+.pretas .enf-metal { fill: url(#g-pretas-pc-medieval); stroke: #050507; }
+.enf-fenda { stroke: #111; stroke-width: 3; stroke-linecap: round; }
+.enf-fenda.fina { stroke-width: 1.4; }
+.pretas .enf-fenda { stroke: #000; }
+.enf-pluma { fill: #2f6fe0; stroke: #10224d; stroke-width: 1.4; }
+.pretas .enf-pluma { fill: #d42a3a; stroke: #4d0a12; }
+.enf-flamula { transform-origin: left center; animation: enf-tremular 1.6s ease-in-out var(--d, 0s) infinite alternate; }
+@keyframes enf-tremular { to { transform: scaleX(.82) skewY(6deg); } }
+.enf-mastro { stroke: #3a2a1a; stroke-width: 2; stroke-linecap: round; }
+.enf-escudo { fill: #2f6fe0; stroke: #10224d; stroke-width: 1.5; }
+.pretas .enf-escudo { fill: #b3202f; stroke: #3d070d; }
+.enf-cruz { stroke: #ffd166; stroke-width: 2.2; stroke-linecap: round; }
+
+/* soldado da selva */
+.enf-capacete, .enf-capacete-aba { fill: #6b7a3c; stroke: #232a10; stroke-width: 1.6; }
+.pretas .enf-capacete, .pretas .enf-capacete-aba { fill: #3f4a22; stroke: #0d1005; }
+.enf-rede { stroke: #2b3314; stroke-width: .8; opacity: .7; fill: none; }
+.enf-folha { fill: #4f9a35; stroke: #1d3b10; stroke-width: .8; }
+.enf-correia { stroke: #5a4326; stroke-width: 5; stroke-linecap: round; fill: none; }
+.enf-balas { stroke: #e0b347; stroke-width: 3; stroke-dasharray: 1.6 2.4; fill: none; }
+
+/* máfia italiana */
+.enf-chapeu, .enf-chapeu-aba { fill: #3a3a3d; stroke: #0b0b0c; stroke-width: 1.5; }
+.brancas .enf-chapeu, .brancas .enf-chapeu-aba { fill: #d9d9d9; stroke: #2b2723; }
+.enf-chapeu-fita { fill: #111; }
+.brancas .enf-chapeu-fita { fill: #2b2b2b; }
+.enf-gravata { fill: #c1121f; stroke: #3d0408; stroke-width: 1; }
+.enf-gravata-no { fill: #8a0c16; }
+
+@media (prefers-reduced-motion: reduce) {
+  .enf-boca, .enf-olhos, .enf-faisca, .enf-go, .enf-flamula { animation: none; }
+  .enf-faisca { opacity: .8; } .enf-go { opacity: 1; } .enf-boca { transform: scaleY(.4); }
+}
+
+/* ---------- 23) Cenários das arenas (ui/cenas.js) ---------- */
+/* --horizonte: onde o chão começa; --ceu-frac: fração da altura que é céu (partículas) */
+.bt-arena { --horizonte: 55%; --ceu-frac: .55; }
+@media (max-aspect-ratio: 4/5) { .bt-arena { --horizonte: 38%; --ceu-frac: .38; } .bt-arena .cena-silhueta { height: 22%; } }
+.vit-arena { --horizonte: 57%; --ceu-frac: .57; container-type: size; }
+.cena { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.cena i, .cena b { position: absolute; font-style: normal; }
+.cena-silhueta { position: absolute; left: 0; width: 100%; bottom: calc(100% - var(--horizonte) - 1px); height: 34%; overflow: visible; }
+
+/* partículas comuns */
+.cena-vagalume, .cena-brasa, .cena-confete, .cena-petala, .cena-brilho, .cena-bolha { left: var(--x); will-change: transform, opacity; }
+
+/* selva */
+.cena-nevoa { position: absolute; left: -50%; width: 200%; height: 16%; top: calc(var(--horizonte) - 12%);
+  background: radial-gradient(ellipse at center, rgba(220, 235, 220, .28), transparent 65%); animation: cena-nevoa 18s ease-in-out infinite alternate; }
+.cena-nevoa.n2 { top: calc(var(--horizonte) - 6%); opacity: .7; animation-duration: 26s; animation-direction: alternate-reverse; }
+@keyframes cena-nevoa { to { transform: translateX(22%); } }
+.cena-vagalume { top: calc(var(--y) * var(--ceu-frac)); width: 1.1cqh; height: 1.1cqh; border-radius: 50%; background: #fff7a8;
+  box-shadow: 0 0 1.4cqh .4cqh rgba(220, 255, 120, .8); animation: cena-vagalume var(--d) ease-in-out var(--a) infinite alternate; }
+@keyframes cena-vagalume { 0% { opacity: 0; transform: translate(0, 0); } 50% { opacity: 1; } 100% { opacity: .1; transform: translate(4cqh, -3cqh); } }
+
+/* castelo */
+.cena-flamula { transform-box: fill-box; transform-origin: left center; animation: enf-tremular 1.4s ease-in-out infinite alternate; }
+.cena-castelo .cena-janelas { animation: cena-tremeluz 2.2s steps(2, end) infinite; }
+@keyframes cena-tremeluz { 50% { opacity: .65; } }
+.cena-brasa { top: var(--horizonte); width: .8cqh; height: .8cqh; border-radius: 50%; background: #ffb347; box-shadow: 0 0 1cqh #ff7a1a;
+  opacity: 0; animation: cena-subir var(--d) linear var(--a) infinite; }
+@keyframes cena-subir { 10% { opacity: .9; } 100% { opacity: 0; transform: translate(3cqh, -45cqh) scale(var(--s)); } }
+
+/* noite da máfia: chuva em diagonal */
+.cena-chuva { position: absolute; left: -10%; right: -10%; top: -120px; bottom: 0; opacity: .5;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='120'%3E%3Cpath d='M10 0 l-4 22 M34 46 l-4 22 M22 88 l-4 22' stroke='%23c8d2e6' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
+  animation: cena-chuva .55s linear infinite; }
+@keyframes cena-chuva { from { transform: translate(0, 0); } to { transform: translate(-20px, 120px); } }
+.cena-cidade .cena-janelas { animation: cena-tremeluz 5s steps(2, end) infinite; }
+
+/* copa das nações */
+.cena-bandeirolas { position: absolute; left: -2%; width: 104%; top: 3%; height: 11%; transform-origin: top center; animation: cena-balancar 3s ease-in-out infinite alternate; }
+@keyframes cena-balancar { from { transform: rotate(-.6deg); } to { transform: rotate(.6deg) translateY(2px); } }
+.cena-refletor { position: absolute; top: 0; width: 40%; height: calc(var(--horizonte) + 10%); opacity: .2;
+  background: linear-gradient(180deg, #fffbe0, transparent 85%); animation: cena-refletor 4s ease-in-out infinite alternate; }
+.cena-refletor.esq { left: 0; clip-path: polygon(0 0, 14% 0, 100% 100%, 30% 100%); }
+.cena-refletor.dir { right: 0; clip-path: polygon(86% 0, 100% 0, 70% 100%, 0 100%); animation-delay: -2s; }
+@keyframes cena-refletor { to { opacity: .32; } }
+.cena-confete { top: -4%; width: 1cqh; height: 1.6cqh; background: var(--c); border-radius: 1px; animation: cena-cair var(--d) linear var(--a) infinite; }
+@keyframes cena-cair { from { transform: translate(0, 0) rotate(0); } to { transform: translate(6cqh, 110cqh) rotate(720deg); } }
+
+/* céu de anime */
+.cena-petala { top: -4%; width: 1.6cqh; height: 1.1cqh; border-radius: 100% 0 100% 0; background: linear-gradient(135deg, #fff, #ff9ccf);
+  animation: cena-petala var(--d) linear var(--a) infinite; }
+@keyframes cena-petala {
+  0% { transform: translate(0, 0) rotate(0) scale(var(--s)); }
+  50% { transform: translate(-6cqh, 55cqh) rotate(260deg) scale(var(--s)); }
+  100% { transform: translate(3cqh, 110cqh) rotate(520deg) scale(var(--s)); }
+}
+.cena-brilho { top: calc(var(--y) * var(--ceu-frac)); width: 2.4cqh; height: 2.4cqh; background: #fff;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+  opacity: 0; animation: cena-brilho var(--d) ease-in-out var(--a) infinite; }
+@keyframes cena-brilho { 0%, 70%, 100% { opacity: 0; transform: scale(.2) rotate(0); } 82% { opacity: 1; transform: scale(var(--s)) rotate(45deg); } }
+
+/* ameaça bizarra */
+.cena-raios { position: absolute; inset: -30%; opacity: .22;
+  background: repeating-conic-gradient(from 0deg at 50% 60%, #ffe066 0 4deg, transparent 4deg 14deg); }
+.cena-gogo { position: absolute; left: 6%; top: 6%; display: flex; flex-direction: column; gap: 0; transform: rotate(-10deg); }
+.cena-gogo.dir { left: auto; right: 7%; top: 14%; transform: rotate(8deg); }
+.cena-gogo b { position: static; font: 900 9cqh/1 "Hiragino Kaku Gothic Pro", "Yu Gothic", "Meiryo", "Noto Sans JP", sans-serif;
+  color: #c03ae0; -webkit-text-stroke: .35cqh #1a0024; text-shadow: .5cqh .5cqh 0 #1a0024;
+  animation: cena-gogo 1.8s ease-in-out infinite; }
+.cena-gogo.dir b { color: #ffcb3d; font-size: 7cqh; }
+.cena-gogo b:nth-child(2) { animation-delay: -.45s; } .cena-gogo b:nth-child(3) { animation-delay: -.9s; } .cena-gogo b:nth-child(4) { animation-delay: -1.35s; }
+@keyframes cena-gogo { 0%, 100% { transform: translateX(0) scale(1); } 50% { transform: translateX(.8cqh) scale(1.08); } }
+
+/* terra dos rostinhos */
+.cena-nuvem { position: absolute; width: 16cqh; height: 6cqh; border-radius: 6cqh; background: #fff; box-shadow: 0 .6cqh 0 rgba(0,0,0,.06);
+  animation: cena-nuvem 46s linear infinite; }
+.cena-nuvem::before, .cena-nuvem::after { content: ""; position: absolute; border-radius: 50%; background: #fff; }
+.cena-nuvem::before { width: 7cqh; height: 7cqh; left: 2.5cqh; top: -3.5cqh; }
+.cena-nuvem::after { width: 5.5cqh; height: 5.5cqh; left: 8cqh; top: -2.4cqh; }
+.cena-nuvem.a { top: 8%; animation-delay: -6s; } .cena-nuvem.b { top: 20%; animation-delay: -22s; transform: scale(.8); } .cena-nuvem.c { top: 4%; animation-delay: -36s; }
+.cena-nuvem .olho { z-index: 1; width: .9cqh; height: 1.2cqh; border-radius: 50%; background: #5a3a4a; left: 6cqh; top: 1.6cqh; }
+.cena-nuvem .olho.d { left: 9cqh; }
+.cena-nuvem .sorriso { z-index: 1; width: 2.4cqh; height: 1.2cqh; left: 6.6cqh; top: 2.9cqh; border: .35cqh solid #5a3a4a; border-top: 0; border-radius: 0 0 2cqh 2cqh; }
+@keyframes cena-nuvem { from { left: -20cqh; } to { left: 110%; } }
+.cena-bolha { top: var(--horizonte); width: 1.8cqh; height: 1.8cqh; border-radius: 50%; border: .25cqh solid rgba(255,255,255,.8);
+  background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.7), rgba(255,255,255,.08) 60%); opacity: 0;
+  animation: cena-subir var(--d) ease-out var(--a) infinite; }
+
+/* base camuflada: holofotes varrendo o céu */
+.cena-holofote { position: absolute; left: 70%; bottom: calc(100% - var(--horizonte)); width: 9cqh; height: 75cqh; margin-left: -4.5cqh;
+  background: linear-gradient(0deg, rgba(255, 252, 220, .45), transparent 90%); clip-path: polygon(44% 100%, 56% 100%, 100% 0, 0 0);
+  transform-origin: bottom center; animation: cena-holofote 7s ease-in-out infinite alternate; }
+.cena-holofote.h2 { left: 26%; animation-duration: 9s; animation-delay: -3s; opacity: .7; }
+@keyframes cena-holofote { from { transform: rotate(-32deg); } to { transform: rotate(28deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cena *, .cena-silhueta * { animation: none !important; }
+}

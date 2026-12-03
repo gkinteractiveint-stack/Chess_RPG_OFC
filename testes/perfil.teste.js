@@ -7,8 +7,9 @@ import assert from "node:assert/strict";
 import {
   registrarPartida, obterPerfil, comprar, equipar, contarBatalhas, possui,
   normalizarPerfil, mesclarPerfis, perfilVisitante, substituirPerfil,
+  definirFoto, removerFoto, equipado, avatarHtml, varsDoItem,
 } from "../js/perfil/perfil.js";
-import { RECOMPENSAS as R, ITEM } from "../js/perfil/catalogo.js";
+import { RECOMPENSAS as R, ITEM, ITENS } from "../js/perfil/catalogo.js";
 
 // perfil novo
 let p = obterPerfil();
@@ -113,5 +114,30 @@ assert.equal(mesclarPerfis(conta, vazio).moedas, 300);
 substituirPerfil(m);
 assert.equal(obterPerfil().moedas, 370);
 assert.ok(obterPerfil().atualizadoEm > 0);
+
+// ---------------- avatar com foto própria
+assert.ok(equipar("av-foto").erro, "sem foto não equipa");
+assert.ok(definirFoto("javascript:alert(1)").erro, "só aceita imagem base64");
+assert.ok(definirFoto('data:image/jpeg;base64,AAA" onerror="x').erro, "nada de aspas no src");
+assert.ok(definirFoto("data:image/jpeg;base64,/9j/4AAQSkZJRg==").ok);
+assert.equal(equipado("avatar").id, "av-foto");
+assert.ok(avatarHtml().startsWith("<img"));
+assert.equal(normalizarPerfil({ v: 1, foto: "data:text/html;base64,PHNjcmlwdD4=" }).foto, "", "foto inválida vinda da nuvem é descartada");
+removerFoto();
+assert.equal(equipado("avatar").id, "av-sorriso");
+
+// ---------------- catálogo: ids únicos e conjunto COMPLETO de variáveis por categoria
+assert.equal(new Set(ITENS.map((i) => i.id)).size, ITENS.length, "ids repetidos no catálogo");
+for (const cat of ["tabuleiro", "pecas", "arena"]) {
+  const itens = ITENS.filter((i) => i.cat === cat);
+  const chaves = JSON.stringify(Object.keys(varsDoItem(itens[0])).sort());
+  for (const it of itens) {
+    const v = varsDoItem(it);
+    assert.equal(JSON.stringify(Object.keys(v).sort()), chaves, `${it.id}: variáveis diferentes das outras da categoria`);
+    assert.ok(Object.values(v).every((x) => typeof x === "string" && x && !x.includes("undefined")), `${it.id}: valor vazio`);
+    assert.ok(!Object.values(v).some((x) => x.includes('"')), `${it.id}: aspas duplas quebram o style da vitrine`);
+  }
+}
+for (const it of ITENS.filter((i) => i.padrao === "bandeira")) assert.equal(it.bandeiras?.length, 2, it.id);
 
 console.log("✔ testes do perfil e da lojinha passaram");

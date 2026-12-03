@@ -31,7 +31,7 @@ import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
-import { registrarPartida, contarBatalhas, equipado } from "../perfil/perfil.js";
+import { registrarPartida, contarBatalhas, avatarHtml } from "../perfil/perfil.js";
 import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
 
 const NOME_COR = { brancas: "Brancas", pretas: "Pretas" };
@@ -108,7 +108,7 @@ export class PartidaLocal {
     this.tabuleiro.definirOrientacao(lado);
     this.painel.definirOrientacao(lado);
     // Contra o bot, o cartão do jogador mostra o avatar do perfil.
-    this.painel.definirJogadores(nomes, { bot: this.bot?.cor, avatares: this.bot ? { [this.corHumano]: equipado("avatar").emoji } : {} });
+    this.painel.definirJogadores(nomes, { bot: this.bot?.cor, avatares: this.bot ? { [this.corHumano]: avatarHtml() } : {} });
     this.painel.definirPensando(null);
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;

@@ -72,6 +72,11 @@ export class Tabuleiro {
     this.camPecas = el.querySelector(".tab-pecas");
     this.camEfeitos = el.querySelector(".tab-efeitos");
     this.desenharCasas();
+    // comprou/equipou outro estilo de peças na loja: redesenha as peças na hora
+    document.addEventListener("visual-mudou", () => {
+      if (!this.camPecas.isConnected) return;
+      for (const p of this.camPecas.querySelectorAll(".peca")) p.firstElementChild.innerHTML = svgPeca(p.dataset.tipo);
+    });
 
     el.addEventListener("pointerdown", (e) => this.aoPressionar(e));
     el.addEventListener("pointermove", (e) => this.aoMover(e));

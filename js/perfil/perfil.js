@@ -14,6 +14,7 @@
  * por definirSincronizador() e devolve o perfil da conta com substituirPerfil().
  */
 import { ITEM, ITENS, PADRAO, RECOMPENSAS } from "./catalogo.js";
+import { definirEstiloPecas } from "../ui/pecas.js";
 
 const CHAVE = "xadrez.perfil";
 const MAX_HISTORICO = 20;
@@ -35,6 +36,7 @@ function novoPerfil(boasVindas = true) {
     moedasGanhas: bonus,
     possui: ITENS.filter((i) => i.preco === 0).map((i) => i.id),
     equipado: { ...PADRAO },
+    foto: "",         // avatar com foto própria: imagem pequena (data URL JPEG ~10 KB)
     stats: {
       partidas: 0, vitorias: 0, derrotas: 0, empates: 0,
       seqAtual: 0, seqMelhor: 0,
@@ -68,7 +70,14 @@ export function normalizarPerfil(bruto) {
     possui: [...new Set([...p.possui, ...lista(bruto.possui)])],
     historico: lista(bruto.historico),
     chaves: lista(bruto.chaves),
+    foto: fotoValida(bruto.foto) ? bruto.foto : "",
   };
+}
+
+/** Só aceita imagem em base64 (vai direto num src): nada de texto solto. */
+const FOTO_MAX = 120_000;
+function fotoValida(f) {
+  return typeof f === "string" && f.length < FOTO_MAX && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f);
 }
 
 let perfil = carregar();
@@ -135,6 +144,7 @@ export function mesclarPerfis(contaBruta, visitanteBruto) {
     moedas: a.moedas + extra(g.moedas),
     moedasGanhas: a.moedasGanhas + extra(g.moedasGanhas),
     possui: possuiTudo,
+    foto: a.foto || g.foto,
     stats: {
       ...sa,
       partidas: soma("partidas"), vitorias: soma("vitorias"), derrotas: soma("derrotas"), empates: soma("empates"),
@@ -157,7 +167,39 @@ export function obterPerfil() { return structuredClone(perfil); }
 export function aoMudarPerfil(fn) { ouvintes.add(fn); return () => ouvintes.delete(fn); }
 
 export function possui(id) { return perfil.possui.includes(id); }
-export function equipado(cat) { return ITEM[perfil.equipado[cat]] || ITEM[PADRAO[cat]]; }
+export function equipado(cat) {
+  const id = perfil.equipado[cat];
+  if (id === "av-foto" && !perfil.foto) return ITEM[PADRAO.avatar]; // foto apagada: volta ao padrão
+  return ITEM[id] || ITEM[PADRAO[cat]];
+}
+
+/**
+ * HTML do avatar equipado: a foto do jogador ou o emoji.
+ * Seguro para innerHTML (a foto passou por fotoValida, o emoji vem do catálogo).
+ */
+export function avatarHtml() {
+  const item = equipado("avatar");
+  return item.foto ? `<img class="avatar-foto" src="${perfil.foto}" alt="" draggable="false">` : item.emoji;
+}
+
+/** A foto enviada pelo jogador ("" se não tem). */
+export function fotoDoPerfil() { return perfil.foto; }
+
+/** Guarda a foto (já recortada e reduzida) e já veste. */
+export function definirFoto(dataUrl) {
+  if (!fotoValida(dataUrl)) return { erro: "Não deu para usar essa imagem." };
+  perfil.foto = dataUrl;
+  perfil.equipado.avatar = "av-foto";
+  salvar();
+  return { ok: true };
+}
+
+export function removerFoto() {
+  perfil.foto = "";
+  if (perfil.equipado.avatar === "av-foto") perfil.equipado.avatar = PADRAO.avatar;
+  salvar();
+  return { ok: true };
+}
 
 /* ------------------------------------------------------------------ loja */
 
@@ -178,6 +220,7 @@ export function comprar(id) {
 export function equipar(id) {
   const item = ITEM[id];
   if (!item || !possui(id)) return { erro: "Você ainda não tem esse item" };
+  if (item.foto && !perfil.foto) return { erro: "Envie uma foto primeiro" };
   perfil.equipado[item.cat] = id;
   salvar();
   aplicarVisual();
@@ -273,7 +316,36 @@ export function registrarPartida(o) {
 
 /* ------------------------------------------------------------------ visual */
 
-/** Gradientes SVG das peças de cada estilo (#g-brancas-<id> etc.). */
+/* ---- estampas das peças (no viewBox 0..100 de cada peça: userSpaceOnUse) ---- */
+
+/** Bandeiras desenhadas para cobrir a área da peça (corpo vai de x≈23 a 77). */
+const BANDEIRAS = {
+  br: `<rect width="100" height="100" fill="#009c3b"/><path d="M50 18 L88 50 L50 82 L12 50 Z" fill="#ffdf00"/><circle cx="50" cy="50" r="17" fill="#002776"/><path d="M33.5 46 Q50 40 66.5 50" stroke="#fff" stroke-width="3" fill="none"/>`,
+  ar: `<rect width="100" height="100" fill="#74acdf"/><rect y="34" width="100" height="32" fill="#fff"/><circle cx="50" cy="50" r="7" fill="#f6b40e" stroke="#85340a" stroke-width="1"/>`,
+  pt: `<rect width="100" height="100" fill="#da291c"/><rect width="42" height="100" fill="#046a38"/><circle cx="42" cy="50" r="12" fill="none" stroke="#ffe600" stroke-width="3"/><path d="M37 44 H47 V52 Q47 57 42 58 Q37 57 37 52 Z" fill="#fff" stroke="#da291c" stroke-width="1.5"/>`,
+  es: `<rect width="100" height="100" fill="#aa151b"/><rect y="28" width="100" height="44" fill="#f1bf00"/><rect x="36" y="42" width="10" height="14" rx="2" fill="#aa151b"/>`,
+  it: `<rect width="41" height="100" fill="#009246"/><rect x="41" width="18" height="100" fill="#fff"/><rect x="59" width="41" height="100" fill="#ce2b37"/>`,
+  fr: `<rect width="41" height="100" fill="#0055a4"/><rect x="41" width="18" height="100" fill="#fff"/><rect x="59" width="41" height="100" fill="#ef4135"/>`,
+  de: `<rect width="100" height="34" fill="#151515"/><rect y="34" width="100" height="30" fill="#dd0000"/><rect y="64" width="100" height="36" fill="#ffce00"/>`,
+  jp: `<rect width="100" height="100" fill="#fff"/><circle cx="50" cy="48" r="15" fill="#bc002d"/>`,
+};
+
+function estampa(id, tipo, cores, bandeira) {
+  const [c0, c1, c2] = cores;
+  if (tipo === "bandeira")
+    return `<pattern id="${id}" data-skin patternUnits="userSpaceOnUse" width="100" height="100">${BANDEIRAS[bandeira] || ""}</pattern>`;
+  if (tipo === "risca") // risca de giz do terno
+    return `<pattern id="${id}" data-skin patternUnits="userSpaceOnUse" width="6" height="100"><rect width="6" height="100" fill="${c1}"/><rect x="0" width="1.4" height="100" fill="${c0}" opacity=".55"/><rect x="3" width="3" height="100" fill="${c2}" opacity=".18"/></pattern>`;
+  // camuflado: manchas em 4 tons
+  return `<pattern id="${id}" data-skin patternUnits="userSpaceOnUse" width="34" height="34">
+    <rect width="34" height="34" fill="${c1}"/>
+    <path fill="${c2}" d="M1 5 q6 -5 12 0 q4 6 -2 10 q-8 3 -10 -4 z M19 18 q8 -4 12 3 q2 7 -6 8 q-8 0 -6 -11 z"/>
+    <path fill="${c0}" d="M17 1 q6 -1 8 5 q-1 5 -7 4 q-4 -3 -1 -9 z M3 21 q6 -2 9 4 q0 6 -7 5 q-4 -3 -2 -9 z"/>
+    <path fill="#000" fill-opacity=".45" d="M11 12 q4 -2 7 2 q-1 5 -6 4 q-3 -2 -1 -6 z M27 7 q4 -1 5 3 q-1 3 -5 2 z M14 28 q3 -2 5 1 q-1 3 -4 3 z"/>
+  </pattern>`;
+}
+
+/** Gradientes e estampas SVG das peças de cada estilo (#g-brancas-<id>, #e-brancas-<id>...). */
 function instalarGradientes() {
   const defs = document.querySelector("#defs-pecas defs");
   if (!defs || defs.querySelector("[data-skin]")) return;
@@ -284,22 +356,65 @@ function instalarGradientes() {
   for (const it of ITENS.filter((i) => i.cat === "pecas")) {
     html += grad(`g-brancas-${it.id}`, it.brancas) + grad(`g-pretas-${it.id}`, it.pretas)
       + grad(`g-joia-brancas-${it.id}`, it.joiaB, true) + grad(`g-joia-pretas-${it.id}`, it.joiaP, true);
+    if (it.padrao) {
+      html += estampa(`e-brancas-${it.id}`, it.padrao, it.brancas, it.bandeiras?.[0])
+        + estampa(`e-pretas-${it.id}`, it.padrao, it.pretas, it.bandeiras?.[1]);
+    }
   }
   defs.insertAdjacentHTML("beforeend", html);
 }
 
+/* ---- texturas dos tabuleiros (uma imagem por casa, por cima da cor) ---- */
+// aspas simples codificadas: o valor também vai dentro de style="..." na vitrine da loja
+const svgUrl = (corpo) => `url('data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' preserveAspectRatio='none'>${corpo}</svg>`).replace(/'/g, "%27")}')`;
+const TEXTURAS = {
+  camo: [
+    `<path fill='#000' fill-opacity='.13' d='M2 6 q8 -6 15 0 q5 8 -3 12 q-10 3 -12 -5 z M22 22 q10 -5 15 4 q2 9 -8 10 q-10 0 -7 -14 z'/><path fill='#fff' fill-opacity='.12' d='M24 2 q7 -1 9 6 q-1 6 -8 5 q-5 -4 -1 -11 z M5 27 q7 -2 10 5 q0 6 -8 6 q-5 -4 -2 -11 z'/>`,
+    `<path fill='#000' fill-opacity='.22' d='M3 4 q9 -5 15 1 q4 8 -4 11 q-10 2 -11 -6 z M21 20 q11 -4 15 5 q1 9 -9 9 q-9 -1 -6 -14 z'/><path fill='#fff' fill-opacity='.1' d='M22 3 q8 -1 9 6 q-2 6 -9 4 q-4 -4 0 -10 z M4 26 q8 -2 10 5 q-1 7 -9 6 q-4 -5 -1 -11 z'/>`],
+  pedra: [
+    `<path d='M0 13 H40 M0 27 H40 M14 0 V13 M30 13 V27 M10 27 V40' stroke='#000' stroke-opacity='.14' stroke-width='1.2' fill='none'/><path d='M22 4 l3 4 l-2 3' stroke='#000' stroke-opacity='.12' fill='none'/>`,
+    `<path d='M0 13 H40 M0 27 H40 M14 0 V13 M30 13 V27 M10 27 V40' stroke='#000' stroke-opacity='.28' stroke-width='1.4' fill='none'/><path d='M0 13.8 H40 M0 27.8 H40' stroke='#fff' stroke-opacity='.12' fill='none'/>`],
+  risca: [
+    `<path d='M5 0 V40 M15 0 V40 M25 0 V40 M35 0 V40' stroke='#fff' stroke-opacity='.45' stroke-width='.6'/>`,
+    `<path d='M5 0 V40 M15 0 V40 M25 0 V40 M35 0 V40' stroke='#fff' stroke-opacity='.22' stroke-width='.6'/>`],
+  grama: [
+    `<rect width='20' height='40' fill='#fff' fill-opacity='.1'/><path d='M6 34 l1 -4 l1 4 M28 12 l1 -4 l1 4 M30 30 l1 -3 l1 3' stroke='#2e6b1f' stroke-opacity='.35' fill='none'/>`,
+    `<rect width='20' height='40' fill='#fff' fill-opacity='.08'/><path d='M8 14 l1 -4 l1 4 M26 32 l1 -4 l1 4' stroke='#163d0e' stroke-opacity='.4' fill='none'/>`],
+  sakura: [
+    `<g fill='#ff8fc0' fill-opacity='.35'><path d='M30 8 q4 -4 6 0 q-2 5 -6 0 z'/><path d='M8 30 q3 -3 5 0 q-2 4 -5 0 z'/></g>`,
+    `<g fill='#fff' fill-opacity='.35'><path d='M29 27 q4 -4 6 0 q-2 5 -6 0 z'/><path d='M7 9 q3 -3 5 0 q-2 4 -5 0 z'/></g>`],
+  bizarro: [
+    `<g fill='#a8326e' fill-opacity='.18'><circle cx='30' cy='30' r='3'/><circle cx='36' cy='24' r='2'/><circle cx='24' cy='36' r='2'/><circle cx='36' cy='36' r='2.4'/></g>`,
+    `<g fill='#000' fill-opacity='.22'><circle cx='30' cy='30' r='3'/><circle cx='36' cy='24' r='2'/><circle cx='24' cy='36' r='2'/><circle cx='36' cy='36' r='2.4'/></g><path d='M4 4 l8 2 M4 9 l6 1.5' stroke='#ffe066' stroke-opacity='.35' stroke-width='1.2'/>`],
+  doce: [
+    `<g stroke-width='2.4' stroke-linecap='round'><path d='M8 8 l3 2' stroke='#ff7eb6'/><path d='M28 12 l-2 3' stroke='#7ad3ff'/><path d='M14 30 l3 -1' stroke='#ffd166'/><path d='M32 32 l2 2' stroke='#9be37a'/></g>`,
+    `<g stroke-width='2.4' stroke-linecap='round' stroke-opacity='.85'><path d='M9 26 l3 -2' stroke='#fff'/><path d='M28 8 l2 3' stroke='#ff9ccf'/><path d='M30 30 l-3 1' stroke='#fff3a0'/></g>`],
+};
+
 /**
  * Variáveis CSS de um item (servem tanto para a página inteira quanto para a
- * miniatura na loja: a variável mais próxima vence).
+ * miniatura na loja: a variável mais próxima vence). Sempre o conjunto
+ * COMPLETO da categoria, para trocar de item não deixar sobra do anterior.
  */
 export function varsDoItem(item) {
   if (!item) return {};
   switch (item.cat) {
-    case "tabuleiro": return { "--casa-clara": item.clara, "--casa-escura": item.escura };
-    case "pecas": return {
-      "--pc-brancas": `url(#g-brancas-${item.id})`, "--pc-pretas": `url(#g-pretas-${item.id})`,
-      "--pc-joia-brancas": `url(#g-joia-brancas-${item.id})`, "--pc-joia-pretas": `url(#g-joia-pretas-${item.id})`,
-    };
+    case "tabuleiro": {
+      const t = TEXTURAS[item.textura];
+      return {
+        "--casa-clara": item.clara, "--casa-escura": item.escura,
+        "--casa-tex-clara": t ? svgUrl(t[0]) : "none", "--casa-tex-escura": t ? svgUrl(t[1]) : "none",
+      };
+    }
+    case "pecas": {
+      const corpo = (lado) => (item.padrao ? `url(#e-${lado}-${item.id})` : `url(#g-${lado}-${item.id})`);
+      return {
+        "--pc-brancas": corpo("brancas"), "--pc-pretas": corpo("pretas"),
+        // pé sempre liso (cor do lado): com estampa, é ele que diz de quem é a peça
+        "--pc-pe-brancas": `url(#g-brancas-${item.id})`, "--pc-pe-pretas": `url(#g-pretas-${item.id})`,
+        "--pc-joia-brancas": `url(#g-joia-brancas-${item.id})`, "--pc-joia-pretas": `url(#g-joia-pretas-${item.id})`,
+      };
+    }
     case "arena": return {
       "--ceu-a": item.ceu[0], "--ceu-b": item.ceu[1], "--ceu-c": item.ceu[2], "--ceu-d": item.ceu[3], "--ceu-e": item.ceu[4],
       "--monte": item.monte, "--chao-a": item.chao[0], "--chao-b": item.chao[1],
@@ -321,4 +436,7 @@ export function aplicarVisual() {
   for (const cat of ["tabuleiro", "pecas", "arena"]) {
     for (const [k, v] of Object.entries(varsDoItem(equipado(cat)))) raiz.setProperty(k, v);
   }
+  definirEstiloPecas(equipado("pecas").enfeite);
+  // tabuleiro e tela inicial redesenham as peças com o enfeite novo
+  document.dispatchEvent(new Event("visual-mudou"));
 }

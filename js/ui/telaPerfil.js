@@ -1,15 +1,20 @@
 /**
  * telaPerfil.js — Interface do perfil do jogador e da lojinha:
- *   iniciarPerfilUI()       liga a carteira do topo e o resumo da tela inicial
+ *   iniciarPerfilUI()       liga a carteira do topo (avatar + moedas)
  *   abrirPerfil(aba)        painel em tela cheia com as abas Perfil / Loja
  *   htmlRecompensa(r)       bloco "+35 🪙" para a janela de fim de partida
  *   animarRecompensa(raiz)  conta as moedas e faz elas voarem até a carteira
  * Os dados vêm de perfil.js; aqui só desenha e repassa cliques.
  */
 import { CATEGORIAS, ITENS, ITEM } from "../perfil/catalogo.js";
-import { obterPerfil, aoMudarPerfil, comprar, equipar, estiloDoItem, equipado } from "../perfil/perfil.js";
+import {
+  obterPerfil, aoMudarPerfil, comprar, equipar, estiloDoItem, equipado,
+  avatarHtml, fotoDoPerfil, definirFoto, removerFoto,
+} from "../perfil/perfil.js";
+import { escolherFoto } from "./recorteFoto.js";
 import { estadoNuvem, aoMudarNuvem, entrarComGoogle, sairDaConta } from "../perfil/nuvem.js";
 import { svgPeca } from "./pecas.js";
+import { cenaHtml } from "./cenas.js";
 import { tocar } from "./som.js";
 import { toast } from "./toast.js";
 
@@ -33,30 +38,20 @@ export function iniciarPerfilUI({ apelido }) {
   lerApelido = apelido;
   let moedasAntes = obterPerfil().moedas;
   const pintar = (p) => {
-    const av = equipado("avatar").emoji;
     const carteira = $("#btn-perfil");
-    $(".carteira-avatar", carteira).textContent = av;
+    const av = $(".carteira-avatar", carteira);
+    av.innerHTML = avatarHtml();
+    av.classList.toggle("com-foto", equipado("avatar").foto === true);
     $(".carteira-moedas b", carteira).textContent = fmt(p.moedas);
     if (p.moedas !== moedasAntes) {
       carteira.classList.remove("ganhou", "gastou"); void carteira.offsetWidth;
       carteira.classList.add(p.moedas > moedasAntes ? "ganhou" : "gastou");
       moedasAntes = p.moedas;
     }
-    const r = $("#perfil-resumo");
-    if (r) {
-      $(".resumo-avatar", r).textContent = av;
-      $(".resumo-titulo", r).textContent = equipado("titulo").nome;
-      $(".resumo-placar", r).innerHTML = `<span class="v">${p.stats.vitorias}V</span> <span class="d">${p.stats.derrotas}D</span> <span class="e">${p.stats.empates}E</span>`;
-      $(".resumo-moedas b", r).textContent = fmt(p.moedas);
-    }
   };
   pintar(obterPerfil());
   aoMudarPerfil(pintar);
   $("#btn-perfil").addEventListener("click", () => { tocar("pop"); abrirPerfil("perfil"); });
-  $("#perfil-resumo")?.addEventListener("click", (e) => {
-    tocar("pop");
-    abrirPerfil(e.target.closest("[data-aba]")?.dataset.aba || "perfil");
-  });
 }
 
 /* ================================================================ painel */
@@ -139,7 +134,7 @@ class PainelPerfil {
 
     this.corpo.innerHTML = `
       <section class="perfil-heroi">
-        <button class="perfil-avatar" title="Trocar avatar">${equipado("avatar").emoji}<i>✎</i></button>
+        <button class="perfil-avatar${equipado("avatar").foto ? " com-foto" : ""}" title="Trocar avatar">${avatarHtml()}<i>✎</i></button>
         <div class="perfil-nome">
           <h2></h2>
           <button class="perfil-titulo" title="Trocar título">🎖 ${esc(equipado("titulo").nome)}</button>
@@ -259,9 +254,10 @@ class PainelPerfil {
     const p = obterPerfil();
     const abas = CATEGORIAS.map((c) => `<button data-cat="${c.id}" class="${c.id === this.cat ? "ativa" : ""}">${c.icone} ${c.nome}</button>`).join("");
     const itens = ITENS.filter((i) => i.cat === this.cat).map((i) => {
-      const tem = p.possui.includes(i.id), usando = p.equipado[i.cat] === i.id;
+      const tem = p.possui.includes(i.id), usando = equipado(i.cat).id === i.id;
       const falta = i.preco - p.moedas;
-      const botao = usando ? `<button class="botao mini item-usando" disabled>✓ Equipado</button>`
+      const botao = i.foto ? botoesFoto(Boolean(p.foto), usando)
+        : usando ? `<button class="botao mini item-usando" disabled>✓ Equipado</button>`
         : tem ? `<button class="botao mini secundario" data-equipar="${i.id}">Equipar</button>`
         : falta > 0 ? `<button class="botao mini item-caro" disabled>🪙 ${fmt(i.preco)} <small>faltam ${fmt(falta)}</small></button>`
         : `<button class="botao mini primario" data-comprar="${i.id}">🪙 ${fmt(i.preco)}</button>`;
@@ -277,9 +273,25 @@ class PainelPerfil {
       <div class="loja-grade">${itens}</div>`;
     this.corpo.querySelectorAll("[data-cat]").forEach((b) => { b.onclick = () => { tocar("cursor"); this.cat = b.dataset.cat; this.desenharLoja(); }; });
     this.corpo.querySelectorAll("[data-comprar]").forEach((b) => { b.onclick = () => this.comprar(b.dataset.comprar, b); });
+    this.corpo.querySelectorAll("[data-foto]").forEach((b) => { b.onclick = () => this.trocarFoto(); });
     this.corpo.querySelectorAll("[data-equipar]").forEach((b) => {
       b.onclick = () => { equipar(b.dataset.equipar); tocar("confirmar"); this.desenharLoja(); };
     });
+  }
+
+  /** Escolhe, recorta e salva a foto do avatar. */
+  async trocarFoto() {
+    tocar("pop");
+    const r = await escolherFoto({ podeRemover: Boolean(fotoDoPerfil()), aoErro: (m) => { tocar("erro"); toast(m, "alerta"); } });
+    if (!r) return;
+    if (r === "remover") { removerFoto(); toast("Foto removida.", "info"); }
+    else {
+      const ok = definirFoto(r);
+      if (ok.erro) { tocar("erro"); toast(ok.erro, "alerta"); return; }
+      tocar("compra");
+      toast("Sua foto agora é o seu avatar! 📸", "sucesso");
+    }
+    if (this.aba === "loja") this.desenharLoja(); else this.desenharPerfil();
   }
 
   comprar(id, botao) {
@@ -296,6 +308,15 @@ class PainelPerfil {
   }
 }
 
+/** Botões do card "Sua foto" na loja. */
+function botoesFoto(temFoto, usando) {
+  if (!temFoto) return `<button class="botao mini primario" data-foto>📷 Enviar foto</button>`;
+  return `<div class="item-botoes">
+      ${usando ? `<button class="botao mini item-usando" disabled>✓ Equipado</button>` : `<button class="botao mini secundario" data-equipar="av-foto">Equipar</button>`}
+      <button class="botao mini secundario" data-foto title="Trocar foto">🔄</button>
+    </div>`;
+}
+
 /** Miniatura de um item na loja. */
 function vitrine(i) {
   const estilo = estiloDoItem(i);
@@ -307,12 +328,16 @@ function vitrine(i) {
     }
     case "pecas":
       return `<div class="vit-pecas" style="${estilo}">
-        <span class="peca-estatica brancas">${svgPeca("k")}</span><span class="peca-estatica brancas">${svgPeca("n")}</span>
-        <span class="peca-estatica pretas">${svgPeca("q")}</span><span class="peca-estatica pretas">${svgPeca("r")}</span></div>`;
+        <span class="peca-estatica brancas">${svgPeca("k", i.enfeite || "")}</span><span class="peca-estatica brancas">${svgPeca("p", i.enfeite || "")}</span>
+        <span class="peca-estatica pretas">${svgPeca("n", i.enfeite || "")}</span><span class="peca-estatica pretas">${svgPeca("q", i.enfeite || "")}</span></div>`;
     case "arena":
-      return `<div class="vit-arena" style="${estilo}"><i class="ceu"></i><i class="lua"></i><i class="monte"></i><i class="chao"></i></div>`;
-    case "avatar":
-      return `<div class="vit-avatar">${i.emoji}</div>`;
+      return `<div class="vit-arena" style="${estilo}"><i class="ceu"></i><i class="lua"></i><i class="monte"></i>${cenaHtml(i.cena)}<i class="chao"></i></div>`;
+    case "avatar": {
+      if (!i.foto) return `<div class="vit-avatar">${i.emoji}</div>`;
+      const f = fotoDoPerfil();
+      return f ? `<div class="vit-avatar vit-foto"><img src="${f}" alt="" draggable="false"></div>`
+        : `<div class="vit-avatar vit-foto vazia"><span>📷</span></div>`;
+    }
     case "titulo":
       return `<div class="vit-titulo">🎖<span>${esc(i.nome)}</span></div>`;
     default: return "";

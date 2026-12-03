@@ -45,9 +45,6 @@ export class TelaLobby {
     const lista = $("#lista-salas", this.tela);
     lista.innerHTML = `<li class="sala-vazia carregando-lista">Conectando ao lobby…</li>`;
     const modo = modoRede();
-    const selo = $("#lobby-modo", this.tela);
-    selo.textContent = modo === "firebase" ? "🔥 Firebase" : "🧪 Modo demonstração";
-    selo.className = `selo-modo ${modo}`;
     $("#lobby-aviso", this.tela).innerHTML = modo === "local" ? `
       <div class="aviso-demo"><strong>Modo demonstração:</strong> o Firebase ainda não está configurado em
       <code>js/config.js</code>, então as salas existem só neste navegador. Abra <strong>outra aba</strong>

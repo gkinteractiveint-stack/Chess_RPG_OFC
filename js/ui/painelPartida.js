@@ -39,7 +39,7 @@ export class PainelPartida {
   /**
    * @param {{brancas?:string, pretas?:string}} nomes
    * @param {{bot?: string, avatares?: object}} [o]  cor do bot (ganha selo 🤖) e
-   *        avatares (emoji) por cor — o do jogador vem do perfil
+   *        avatares (HTML de avatarHtml(): emoji ou foto) por cor — o do jogador vem do perfil
    */
   definirJogadores(nomes, { bot = null, avatares = {} } = {}) {
     this.nomes = { ...this.nomes, ...nomes };
@@ -74,7 +74,8 @@ export class PainelPartida {
         </div>
         <div class="relogio"><span class="relogio-icone">⏱</span><span class="relogio-tempo">--:--</span></div>`;
       $(".jogador-nome span", c).textContent = this.nomes[cor]; // textContent: nomes vêm de usuários
-      if (this.avatares?.[cor]) $(".avatar-emoji span", c).textContent = this.avatares[cor];
+      // innerHTML: o avatar vem só do perfil deste aparelho (avatarHtml), nunca da rede
+      if (this.avatares?.[cor]) $(".avatar-emoji span", c).innerHTML = this.avatares[cor];
       c.classList.toggle("pensando", this.pensando === cor);
       c.classList.remove("entrar"); void c.offsetWidth; c.classList.add("entrar");
     }

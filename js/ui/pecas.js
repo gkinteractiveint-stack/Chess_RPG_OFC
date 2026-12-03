@@ -11,12 +11,22 @@
  *
  * Variantes futuras com peças novas: registre o desenho em DESENHOS com o tipo novo;
  * tipos desconhecidos viram um disco com a letra (fallback).
+ *
+ * Estilos da lojinha: as cores/padrões vêm de variáveis CSS (perfil.js); alguns
+ * estilos também desenham enfeites por cima (rosto, capacete...) — enfeites.js.
  */
+import { enfeite } from "./enfeites.js";
 
-/** Pedestal comum (base + anel), desenhado primeiro, atrás do corpo. */
+let estiloAtual = ""; // enfeite do estilo de peças equipado ("" = nenhum)
+
+/** perfil.js avisa qual enfeite usar nas próximas peças desenhadas. */
+export function definirEstiloPecas(estilo) { estiloAtual = estilo || ""; }
+
+/** Pedestal comum (base + anel), desenhado primeiro, atrás do corpo.
+ *  .pc-pe: em estilos com estampa (bandeiras, camuflado) o pé fica liso, na cor do lado. */
 const BASE = `
-  <path class="pc-corpo" d="M23 85 Q23 80 28 80 H72 Q77 80 77 85 V88 Q77 92 73 92 H27 Q23 92 23 88 Z"/>
-  <path class="pc-corpo" d="M29 78 Q29 74 33 74 H67 Q71 74 71 78 V81 H29 Z"/>
+  <path class="pc-corpo pc-pe" d="M23 85 Q23 80 28 80 H72 Q77 80 77 85 V88 Q77 92 73 92 H27 Q23 92 23 88 Z"/>
+  <path class="pc-corpo pc-pe" d="M29 78 Q29 74 33 74 H67 Q71 74 71 78 V81 H29 Z"/>
   <path class="pc-detalhe" d="M28 86 H72" opacity=".35"/>`;
 
 const DESENHOS = {
@@ -77,12 +87,18 @@ const DESENHOS = {
     <ellipse class="pc-brilho" cx="43" cy="62" rx="2.6" ry="7"/>`,
 };
 
-/** Retorna o <svg> de uma peça. tipo: "p","n","b","r","q","k" (ou tipo de variante). */
-export function svgPeca(tipo) {
+/**
+ * Retorna o <svg> de uma peça. tipo: "p","n","b","r","q","k" (ou tipo de variante).
+ * @param {string} [estilo]  enfeite a desenhar (padrão: o do estilo equipado)
+ */
+export function svgPeca(tipo, estilo = estiloAtual) {
   const desenho = DESENHOS[tipo] ?? `
     <circle class="pc-corpo" cx="50" cy="52" r="32"/>
     <text x="50" y="64" text-anchor="middle" font-size="34" font-weight="700" class="pc-letra">${String(tipo).toUpperCase()}</text>`;
-  return `<svg viewBox="0 0 100 100" class="peca-svg" aria-hidden="true">${desenho}</svg>`;
+  const extra = estilo ? enfeite(tipo, estilo) : "";
+  // --d: atraso aleatório para as peças não piscarem/falarem todas juntas
+  const atraso = extra ? ` style="--d:-${(Math.random() * 6).toFixed(2)}s"` : "";
+  return `<svg viewBox="0 0 100 100" class="peca-svg${estilo ? ` estilo-${estilo}` : ""}"${atraso} aria-hidden="true">${desenho}${extra}</svg>`;
 }
 
 /** Permite que uma variante registre o desenho de uma peça nova. */

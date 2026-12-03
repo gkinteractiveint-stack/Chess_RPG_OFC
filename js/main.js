@@ -102,8 +102,12 @@ function mostrarTela(id) {
 
 /* ---------------------------------------------------------------- tela inicial */
 function montarInicio() {
-  $("#logo-icone").innerHTML = svgPeca("n");
-  document.querySelectorAll("[data-peca]").forEach((el) => { el.innerHTML = svgPeca(el.dataset.peca); });
+  const pecasDoInicio = () => {
+    $("#logo-icone").innerHTML = svgPeca("n");
+    document.querySelectorAll("[data-peca]").forEach((el) => { el.innerHTML = svgPeca(el.dataset.peca); });
+  };
+  pecasDoInicio();
+  document.addEventListener("visual-mudou", pecasDoInicio); // estilo de peças trocado na loja
 
   // Peças flutuando ao fundo
   const tipos = ["p", "n", "b", "r", "q", "k"];

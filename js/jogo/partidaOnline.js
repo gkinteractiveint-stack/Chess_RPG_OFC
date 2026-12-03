@@ -28,7 +28,7 @@ import { nomeDe, restanteChamada, posicaoNaFila } from "../sala/estadoSala.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
-import { registrarPartida, contarBatalhas, equipado } from "../perfil/perfil.js";
+import { registrarPartida, contarBatalhas, avatarHtml } from "../perfil/perfil.js";
 import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 
@@ -162,7 +162,7 @@ export class PartidaOnline {
       // meu cartão mostra o avatar do perfil
       const minhaCor = this.cliente.minhaCor;
       this.painel.definirJogadores({ brancas: nome("brancas"), pretas: nome("pretas") },
-        { avatares: minhaCor ? { [minhaCor]: equipado("avatar").emoji } : {} });
+        { avatares: minhaCor ? { [minhaCor]: avatarHtml() } : {} });
       this.desenharSala();
     }
     if (primeira) {

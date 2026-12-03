@@ -16,6 +16,8 @@
  *   tela.destruir();         // saiu da partida no meio da luta
  */
 import { svgPeca } from "./pecas.js";
+import { cenaHtml } from "./cenas.js";
+import { equipado } from "../perfil/perfil.js";
 import { tocar } from "./som.js";
 import { explosao } from "./efeitos.js";
 import { tocarBatalha, tocarFanfarra, pararMusica } from "./musica.js";
@@ -103,7 +105,7 @@ export class TelaBatalha {
     raiz.setAttribute("aria-label", "Batalha");
     raiz.innerHTML = `
       <div class="bt-arena">
-        <div class="bt-ceu"></div><div class="bt-lua"></div><div class="bt-montes"></div>
+        <div class="bt-ceu"></div><div class="bt-lua"></div><div class="bt-montes"></div>${cenaHtml(equipado("arena").cena)}
         <div class="bt-chao"></div><div class="bt-brasas"></div>
         <div class="bt-unidades"></div>
         <div class="bt-fx"></div>
