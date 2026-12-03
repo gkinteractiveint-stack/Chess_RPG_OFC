@@ -21,7 +21,7 @@ export class TelaLobby {
    * @param {object} o
    * @param {HTMLElement} o.tela
    * @param {() => string} o.apelido
-   * @param {(codigo:string, intencao:"sentar"|"assistir"|"auto") => void} o.aoEntrar
+   * @param {(codigo:string, intencao:"sentar"|"fila"|"assistir"|"auto") => void} o.aoEntrar
    * @param {(config:object) => void} o.aoCriar
    * @param {() => void} o.aoVoltar
    */
@@ -79,7 +79,11 @@ export class TelaLobby {
     const anteriores = new Set([...lista.querySelectorAll("[data-sala]")].map((li) => li.dataset.sala));
     lista.innerHTML = salas.map((s) => {
       const jogando = s.status === "jogando";
-      const livre = (s.jogadores || 0) < 2;
+      const fila = s.fila || 0;
+      const vagas = s.vagasFila ?? CONFIG.VAGAS_FILA;
+      // Com gente na fila, sentar direto seria furar a fila: só "Entrar na fila".
+      const livre = (s.jogadores || 0) < 2 && fila === 0;
+      const filaCheia = fila >= vagas;
       return `
       <li class="sala ${anteriores.has(s.codigo) ? "" : "nova"}" data-sala="${esc(s.codigo)}">
         <div class="sala-info">
@@ -88,14 +92,14 @@ export class TelaLobby {
             <span>${esc(variantes[s.variante] || s.variante)}</span><span class="ponto">·</span>
             <span>${esc(s.tempo === "livre" ? "∞" : s.tempo)}</span><span class="ponto">·</span>
             <span class="estado-sala ${jogando ? "jogando" : "aguardando"}">${jogando ? "Jogando" : "Aguardando"}</span><span class="ponto">·</span>
-            <span>Fila ${s.fila || 0}/${s.vagasFila ?? CONFIG.VAGAS_FILA}</span><span class="ponto">·</span>
+            <span class="${filaCheia ? "fila-cheia" : ""}">Fila ${fila}/${vagas}</span><span class="ponto">·</span>
             <span>👁 ${s.espectadores || 0}</span>
           </div>
           <div class="sala-sub">👑 ${esc(s.hostName)} · ${s.jogadores || 0}/2 na mesa · código <b>${esc(s.codigo)}</b></div>
         </div>
         <div class="sala-acoes">
-          <button class="botao mini secundario" disabled title="A fila chega na Etapa 3">Entrar na fila</button>
-          ${livre ? `<button class="botao mini primario" data-acao="sentar" data-codigo="${esc(s.codigo)}">Sentar</button>` : ""}
+          ${livre ? `<button class="botao mini primario" data-acao="sentar" data-codigo="${esc(s.codigo)}">Sentar</button>`
+            : `<button class="botao mini ${filaCheia ? "secundario" : "primario"}" data-acao="fila" data-codigo="${esc(s.codigo)}" ${filaCheia ? "disabled" : ""}>${filaCheia ? "Fila cheia" : "🎫 Entrar na fila"}</button>`}
           ${s.permiteEspectadores ? `<button class="botao mini secundario" data-acao="assistir" data-codigo="${esc(s.codigo)}">👁 Assistir</button>` : ""}
         </div>
       </li>`;

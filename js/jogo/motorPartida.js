@@ -9,6 +9,11 @@
  * Tipos de resultado (além dos que vêm das regras):
  *   "tempo" | "tempoSemMaterial" (tempo acabou mas o adversário não pode dar mate → empate)
  *   "desistencia" | "acordo" | "abandono"
+ *
+ * Pendências (variantes como o Xadrez RPG): um lance pode ficar "pendente"
+ * esperando uma resposta (decidir o confronto, agir na batalha). Enquanto
+ * houver pendência o relógio fica PARADO — ninguém perde tempo de xadrez
+ * lutando — e nenhum lance novo é aceito. Quem responde chama responder().
  */
 import { obterRegras } from "../regras/index.js";
 import { corOposta } from "../regras/interface.js";
@@ -28,7 +33,12 @@ export class MotorPartida {
     this.relogio = R.criarRelogio(tempo);
     this.resultado = null;
     this.lances = []; // lances com detalhes (de, para, san...) para destacar o último
+    // Estados anteriores a cada lance (só local: serve para o "desfazer" contra o bot).
+    this.pilha = [];
   }
+
+  /** O que a variante espera antes do próximo lance (null = nada). */
+  get pendencia() { return this.regras.pendencia?.(this.estado) || null; }
 
   get vezDe() { return this.regras.vezDe(this.estado); }
   get ultimoLance() { return this.lances[this.lances.length - 1] || null; }
@@ -40,18 +50,46 @@ export class MotorPartida {
   jogar(jogada, cor, agora = Date.now()) {
     if (this.resultado) return { ok: false, erro: "A partida já terminou" };
     if (this.verificarTempo(agora)) return { ok: false, erro: "Tempo esgotado" };
+    if (this.pendencia) return { ok: false, erro: "Termine o confronto primeiro" };
     if (cor !== this.vezDe) return { ok: false, erro: "Não é a sua vez" };
 
     const r = this.regras.aplicar(this.estado, jogada);
     if (r.erro) return { ok: false, erro: r.erro };
 
+    this.pilha.push({ estado: this.estado, nLances: this.lances.length });
     this.estado = r.estado;
-    this.lances.push(r.lance);
     this.relogio = R.aposLance(this.relogio, cor, agora);
+    if (r.lance.pendente) {
+      // Lance aguardando resposta (ex.: confronto): relógio parado até resolver.
+      this.relogio = R.pausar(this.relogio, agora);
+      return { ok: true, lance: r.lance, pendente: true };
+    }
+    this.lances.push(r.lance);
 
     const fim = this.regras.resultado(this.estado);
     if (fim) this.encerrar(fim, agora);
     return { ok: true, lance: r.lance };
+  }
+
+  /**
+   * Responde a pendência atual (decisão de confronto, ação na batalha).
+   * @returns {{ok:true, lance?, evento?}|{ok:false, erro}}
+   */
+  responder(resposta, cor, agora = Date.now()) {
+    if (this.resultado) return { ok: false, erro: "A partida já terminou" };
+    const p = this.pendencia;
+    if (!p) return { ok: false, erro: "Não há nada para responder" };
+    if (p.cor !== cor) return { ok: false, erro: "Não é a sua vez" };
+    const r = this.regras.responder(this.estado, resposta, cor);
+    if (r.erro) return { ok: false, erro: r.erro };
+    this.estado = r.estado;
+    if (r.lance) this.lances.push(r.lance);
+    if (!this.pendencia) {
+      this.relogio = R.retomar(this.relogio, agora); // volta a correr para quem tem a vez
+      const fim = this.regras.resultado(this.estado);
+      if (fim) this.encerrar(fim, agora);
+    }
+    return { ok: true, lance: r.lance || null, evento: r.evento || null };
   }
 
   /** Confere bandeira caída. Chame periodicamente. Devolve o resultado se acabou. */
@@ -89,10 +127,20 @@ export class MotorPartida {
    * Os tempos do relógio ficam como estão; só a vez é devolvida.
    */
   desfazer(qtd = 1, agora = Date.now()) {
-    const n = Math.max(0, this.lances.length - qtd);
-    let estado = this.regras.estadoInicial();
-    for (const l of this.lances.slice(0, n)) estado = this.regras.aplicar(estado, l).estado;
-    this.estado = estado;
+    let n;
+    if (this.pilha.length >= qtd) {
+      // Volta para a foto tirada antes do lance (funciona até com batalhas e sorte).
+      const alvo = this.pilha[this.pilha.length - qtd];
+      this.pilha.length -= qtd;
+      this.estado = alvo.estado;
+      n = alvo.nLances;
+    } else {
+      n = Math.max(0, this.lances.length - qtd);
+      let estado = this.regras.estadoInicial();
+      for (const l of this.lances.slice(0, n)) estado = this.regras.aplicar(estado, l).estado;
+      this.estado = estado;
+      this.pilha = [];
+    }
     this.lances = this.lances.slice(0, n);
     this.resultado = null;
     this.relogio = { ...R.pausar(this.relogio, agora), vezDe: this.vezDe };
@@ -100,7 +148,7 @@ export class MotorPartida {
   }
 
   pausarRelogio(agora = Date.now()) { this.relogio = R.pausar(this.relogio, agora); }
-  retomarRelogio(agora = Date.now()) { if (!this.resultado) this.relogio = R.retomar(this.relogio, agora); }
+  retomarRelogio(agora = Date.now()) { if (!this.resultado && !this.pendencia) this.relogio = R.retomar(this.relogio, agora); }
 
   encerrar(resultado, agora) {
     this.resultado = resultado;
@@ -116,6 +164,8 @@ export class MotorPartida {
       historico: this.regras.historico(this.estado),
       ultimoLance: this.ultimoLance,
       resultado: this.resultado,
+      pendencia: this.pendencia,
+      extras: this.regras.extras?.(this.estado) || null,
     };
   }
 
@@ -156,6 +206,7 @@ export function textoResultado(res) {
     desistencia: "por desistência",
     acordo: "por acordo",
     abandono: "por abandono",
+    regicidio: "— o rei caiu em batalha",
   }[res.tipo] || "";
   return `${v} ${motivo}`.trim();
 }
@@ -171,4 +222,5 @@ export const TITULO_RESULTADO = {
   desistencia: "Desistência",
   acordo: "Empate combinado",
   abandono: "Abandono",
+  regicidio: "O rei caiu!",
 };

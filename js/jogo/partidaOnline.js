@@ -8,6 +8,11 @@
  * interface Regras) e já aparece no tabuleiro; a intenção vai para o host.
  * Se o host confirmar, o estado oficial chega idêntico e nada pisca.
  * Se rejeitar, a peça desliza de volta para onde o estado oficial manda.
+ *
+ * Xadrez RPG: a decisão de confronto e cada ação da batalha também são
+ * intenções (cliente.responder); a batalha que vem no estado oficial é
+ * desenhada pela TelaBatalha. O tabuleiro só mostra o resultado da luta
+ * depois que a tela da batalha fecha (fanfarra).
  */
 import { obterRegras } from "../regras/index.js";
 import { corOposta } from "../regras/interface.js";
@@ -19,7 +24,11 @@ import { abrirModal } from "../ui/modal.js";
 import { confete } from "../ui/efeitos.js";
 import { textoResultado, TITULO_RESULTADO } from "./motorPartida.js";
 import { criarRelogio } from "./relogio.js";
-import { nomeDe } from "../sala/estadoSala.js";
+import { nomeDe, restanteChamada, posicaoNaFila } from "../sala/estadoSala.js";
+import { MenuPausa } from "../ui/menuPausa.js";
+import { TelaBatalha } from "../ui/telaBatalha.js";
+import { mostrarFicha, perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
+import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 
 const COR_PT = { brancas: "brancas", pretas: "pretas" };
 const $ = (s, r = document) => r.querySelector(s);
@@ -54,10 +63,33 @@ export class PartidaOnline {
       jogadasLegais: (casa) => (this.possoJogar() ? this.regras.jogadasLegais(this.estadoRegras(), casa) : []),
       podeSelecionar: (_c, peca) => this.possoJogar() && peca.cor === this.cliente.minhaCor,
       aoJogar: (j) => this.jogar(j),
+      aoInspecionar: (_c, peca) => mostrarFicha(this.tela, peca),
     });
+    this.batalha = new TelaBatalha({
+      aoComando: (acao) => this.cliente.responder(acao),
+      aoFechar: (id) => {
+        this.batalhaVista = id;
+        tocarMusicaTabuleiro(); // de volta ao tabuleiro: a música calma retoma
+        this.desenharTabuleiro();
+        this.atualizarStatus();
+        this.verificarFim();
+      },
+    });
+    this.batalhaVista = null;     // id da última batalha cuja tela já terminou
+    this.confrontoPerguntado = null;
+    $("#btn-regras", tela).hidden = !this.regras.batalha;
+    if (this.regras.batalha) precarregarMusica();
+    tocarMusicaTabuleiro();
+    // Celular: online o "menu de pausa" é só um menu — a partida é de duas
+    // pessoas, então o relógio continua correndo (e o aviso diz isso).
+    this.menu = MenuPausa.da(tela);
+    this.menu.configurar({ titulo: "Menu", aoAbrir: () => this.atualizarAvisoMenu() });
     this.ligarBotoes();
     this.ligarCliente();
-    this.relogioTimer = setInterval(() => this.painel.atualizarRelogios(this.relogioExibido()), 100);
+    this.relogioTimer = setInterval(() => {
+      this.painel.atualizarRelogios(this.relogioExibido());
+      this.atualizarContagens();
+    }, 100);
     this.orientacao = null;
     this.atualizar(null, true);
     this.tabuleiro.animarEntrada();
@@ -83,7 +115,8 @@ export class PartidaOnline {
   possoJogar() {
     const p = this.partida;
     const cor = this.cliente.minhaCor;
-    return Boolean(p && !p.resultado && cor && !this.pendente && this.regras.vezDe(this.estadoRegras()) === cor);
+    const est = this.estadoRegras();
+    return Boolean(p && !p.resultado && cor && !this.pendente && !this.regras.pendencia?.(est) && this.regras.vezDe(est) === cor);
   }
 
   relogioExibido() {
@@ -117,7 +150,8 @@ export class PartidaOnline {
       this.painel.definirOrientacao(orient);
       if (minha === "pretas" && !primeira) toast("Você está de pretas — tabuleiro girado", "info", 2200);
     }
-    if (primeira || !campos || "participantes" in campos || "mesa" in campos || "hostId" in campos) {
+    const mudou = (...ks) => primeira || !campos || ks.some((k) => k in campos);
+    if (mudou("participantes", "mesa", "hostId", "fila", "espectadores", "chamada")) {
       const e = this.estado;
       const nome = (cor) => {
         const id = e.mesa[cor];
@@ -127,15 +161,23 @@ export class PartidaOnline {
       this.painel.definirJogadores({ brancas: nome("brancas"), pretas: nome("pretas") });
       this.desenharSala();
     }
+    if (primeira) {
+      // Entrou com uma batalha já terminada no estado: não reprisa a luta.
+      const b = this.regras.batalha?.(this.estadoRegras());
+      if (b?.fim) this.batalhaVista = b.id;
+    }
     if (primeira || !campos || "partida" in campos) {
       this.pendente = false;
       this.desenharTabuleiro();
     }
-    if (primeira || !campos || "partida" in campos || "mesa" in campos || "propostaEmpate" in campos || "revanche" in campos) {
+    // Começou outra partida: a janela de resultado da anterior perde o sentido.
+    if (this.partida && !this.partida.resultado) this.fecharJanelaFim();
+    if (mudou("partida", "mesa", "propostaEmpate", "revanche", "fila", "chamada")) {
       this.atualizarStatus();
       this.atualizarBotoes();
       this.verificarEmpate();
       this.verificarFim();
+      this.verificarChamada();
     }
     this.atualizarConexao();
   }
@@ -145,11 +187,13 @@ export class PartidaOnline {
     const chave = p ? p.tabuleiro : "inicial";
     const est = this.estadoRegras();
     const nLances = p?.lances?.length || 0;
+    if (this.regras.batalha && this.tratarRPG(est)) return; // a tela da batalha está no comando
     if (chave !== this.chaveExibida) {
       const pecas = this.regras.pecas(est);
       if (nLances === this.nExibido + 1) {
         const lance = p.lances[nLances - 1];
-        this.tabuleiro.render(pecas, { lance });
+        // Defesa venceu a batalha: ninguém desliza, o atacante só explode.
+        this.tabuleiro.render(pecas, { lance: lance.batalha && !lance.batalha.capturou ? null : lance });
         this.somDoLance(lance, est);
       } else if (nLances === 0 && this.nExibido > 0) {
         // Partida nova (revanche / outra dupla): peças voltam e caem de novo.
@@ -168,7 +212,44 @@ export class PartidaOnline {
     this.tabuleiro.definirXeque(this.regras.casaEmXeque(est));
     this.painel.atualizarHistorico(this.regras.historico(est));
     this.painel.atualizarCapturas(this.regras.pecas(est), this.pecasIniciais);
+    this.painel.atualizarRPG(this.regras.extras?.(est) || null);
     this.tabuleiro.bloquear(!p || Boolean(p.resultado));
+  }
+
+  /**
+   * Xadrez RPG: confronto pendente (marca o tabuleiro e pergunta ao dono da
+   * peça atacada) e batalha (abre/atualiza a tela). Devolve true quando o
+   * tabuleiro deve esperar a tela da batalha terminar.
+   */
+  tratarRPG(est) {
+    const p = this.partida;
+    const pend = this.regras.pendencia(est);
+    const b = this.regras.batalha(est);
+    this.tabuleiro.marcarConfronto(pend?.tipo === "confronto" ? pend : null);
+
+    // Decisão de confronto: só quem é dono da peça atacada responde.
+    const chaveConf = pend?.tipo === "confronto" ? `${p.lances.length}|${pend.de}${pend.para}` : null;
+    if (chaveConf !== this.confrontoPerguntado) {
+      this.janelaConfronto?.abort();
+      this.confrontoPerguntado = chaveConf;
+      if (chaveConf && pend.cor === this.cliente.minhaCor && !p.resultado) {
+        const ctrl = (this.janelaConfronto = new AbortController());
+        const contra = this.regras.extras(est).contra[pend.cor];
+        perguntarConfronto(pend, { contra, cancelar: ctrl.signal }).then((sim) => {
+          if (!ctrl.signal.aborted) this.cliente.responder({ confrontar: sim });
+        });
+      } else if (chaveConf) tocar("investida");
+    }
+
+    if (p?.resultado && this.batalha.aberta && !b?.fim) this.batalha.destruir(); // abandono no meio da luta
+    if (!b || b.id === this.batalhaVista || p?.resultado && !b.fim) return false;
+    const e = this.estado;
+    this.batalha.sincronizar(b, {
+      lado: this.cliente.minhaCor || this.orientacao || "brancas",
+      controla: (cor) => cor === this.cliente.minhaCor,
+      rotuloEspera: (cor) => `⏳ ${nomeDe(e, e.mesa[cor])} está escolhendo…`,
+    });
+    return Boolean(b.fim); // luta acabou mas a tela ainda mostra a fanfarra: o tabuleiro espera
   }
 
   somDoLance(lance, est) {
@@ -183,6 +264,15 @@ export class PartidaOnline {
     if (!this.possoJogar()) return false;
     const r = this.regras.aplicar(this.estadoRegras(), jogada);
     if (r.erro) return false;
+    if (r.lance.pendente) {
+      // Investida sobre quem tem contra-ataque: a peça só anda depois da decisão.
+      this.tabuleiro.voltar(this.tabuleiro.els[jogada.de]);
+      this.pendente = true;
+      this.cliente.jogar(jogada);
+      tocar("investida");
+      this.painel.definirStatus("⚔ Investida! Esperando a decisão…", "xeque");
+      return true;
+    }
     this.tabuleiro.render(this.regras.pecas(r.estado), { lance: r.lance });
     this.somDoLance(r.lance, r.estado);
     this.tabuleiro.definirUltimoLance(r.lance);
@@ -201,23 +291,39 @@ export class PartidaOnline {
     const e = this.estado;
     const p = this.partida;
     const minha = this.cliente.minhaCor;
+    const eu = this.cliente.meuId;
+    const posFila = posicaoNaFila(e, eu);
+    const sentados = (e.mesa.brancas ? 1 : 0) + (e.mesa.pretas ? 1 : 0);
+    // Alguém foi chamado da fila para um assento vago.
+    if (e.chamada && (!p || p.resultado || sentados < 2)) {
+      if (e.chamada.id === eu) this.painel.definirStatus("🔔 Sua vez! Sente-se para jogar", "xeque");
+      else this.painel.definirStatus(`⏳ Chamando ${nomeDe(e, e.chamada.id)} para sentar…`, "bot");
+      return;
+    }
     if (!p) {
-      const sentados = (e.mesa.brancas ? 1 : 0) + (e.mesa.pretas ? 1 : 0);
-      this.painel.definirStatus(!minha && sentados < 2 ? "Sente-se para jogar! 🪑" : `Aguardando jogadores… (${sentados}/2)`, "bot");
+      const podeSentar = !minha && sentados < 2 && !e.fila.length;
+      this.painel.definirStatus(podeSentar ? "Sente-se para jogar! 🪑" : posFila ? `🎫 Você é o #${posFila} da fila` : `Aguardando jogadores… (${sentados}/2)`, "bot");
       return;
     }
     if (p.resultado) {
-      const fimMesa = !e.mesa.brancas || !e.mesa.pretas;
-      this.painel.definirStatus(`${textoResultado(p.resultado)}${fimMesa ? " · aguardando jogadores" : ""}`, "fim");
+      const fimMesa = sentados < 2;
+      const gira = e.fila.length && !fimMesa;
+      this.painel.definirStatus(`${textoResultado(p.resultado)}${gira ? " · 🔄 a mesa vai girar" : fimMesa ? " · aguardando jogadores" : ""}`, "fim");
       return;
     }
     const est = this.estadoRegras();
+    const pend = this.regras.pendencia?.(est);
+    if (pend?.tipo === "confronto") {
+      this.painel.definirStatus(pend.cor === minha ? "⚔ Investida! Confrontar?" : `⚔ Investida! ${nomeDe(e, e.mesa[pend.cor])} decide…`, "xeque");
+      return;
+    }
+    if (pend?.tipo === "batalha") { this.painel.definirStatus("⚔ Batalha em andamento!", "xeque"); return; }
     const vez = this.regras.vezDe(est);
     const xeque = this.regras.casaEmXeque(est);
     const nomeVez = nomeDe(e, e.mesa[vez]);
     if (minha === vez) this.painel.definirStatus(xeque ? "Xeque! Defenda seu rei!" : "Sua vez!", xeque ? "xeque" : vez);
     else if (minha) this.painel.definirStatus(xeque ? `Xeque em ${nomeVez}!` : `Vez de ${nomeVez}`, xeque ? "xeque" : vez);
-    else this.painel.definirStatus(`👁 Assistindo · ${xeque ? "xeque! " : ""}vez de ${nomeVez}`, xeque ? "xeque" : vez);
+    else this.painel.definirStatus(`${posFila ? `🎫 #${posFila} na fila` : "👁 Assistindo"} · ${xeque ? "xeque! " : ""}vez de ${nomeVez}`, xeque ? "xeque" : vez);
   }
 
   desenharSala() {
@@ -247,16 +353,46 @@ export class PartidaOnline {
         const li = document.createElement("li");
         li.className = "pessoa livre";
         li.innerHTML = `${icone}<span class="pessoa-nome">Assento livre</span>`;
-        if (!minha) {
+        // Com gente na fila, ninguém senta direto: a vez é de quem espera.
+        const souChamado = e.chamada?.id === eu;
+        if (!minha && ((!e.fila.length && !e.chamada) || souChamado)) {
           const b = document.createElement("button");
           b.className = "botao primario mini";
           b.textContent = "Sentar";
-          b.onclick = () => { tocar("pop"); this.cliente.sentar(cor); };
+          b.onclick = () => { this.menu.fechar({ silencioso: true }); tocar("pop"); this.cliente.sentar(souChamado ? undefined : cor); };
           li.appendChild(b);
         }
         mesa.appendChild(li);
       }
     }
+    // Fila numerada; quem foi chamado ganha o sininho com a contagem regressiva.
+    const vagas = e.config.vagasFila;
+    const fila = $("#sala-fila", this.tela);
+    fila.innerHTML = "";
+    e.fila.forEach((id, i) => {
+      const li = pessoa(id);
+      li.insertAdjacentHTML("afterbegin", `<b class="pos-fila">${i + 1}</b>`);
+      if (e.chamada?.id === id) {
+        li.classList.add("chamado");
+        li.insertAdjacentHTML("beforeend", `<span class="selo-chamado">🔔 <b class="contagem-chamada"></b>s</span>`);
+      }
+      fila.appendChild(li);
+    });
+    if (!e.fila.length) fila.innerHTML = `<li class="pessoa vazia">Ninguém na fila</li>`;
+    $("#sala-qtd-fila", this.tela).textContent = `(${e.fila.length}/${vagas})`;
+
+    // Botão da fila: some para quem está sentado e quando dá para sentar direto.
+    const naFila = e.fila.includes(eu);
+    const sentaDireto = (!e.mesa.brancas || !e.mesa.pretas) && !e.fila.length && !e.chamada;
+    const bf = $("#btn-fila", this.tela);
+    const cheia = !naFila && e.fila.length >= vagas;
+    bf.hidden = Boolean(minha) || (!naFila && sentaDireto);
+    bf.disabled = cheia;
+    bf.classList.toggle("primario", !naFila && !cheia);
+    bf.classList.toggle("secundario", naFila || cheia);
+    bf.textContent = naFila ? `Sair da fila (#${posicaoNaFila(e, eu)})` : cheia ? "Fila cheia" : "🎫 Entrar na fila";
+    this.atualizarContagens();
+
     const lista = $("#sala-espectadores", this.tela);
     lista.innerHTML = "";
     for (const id of e.espectadores) lista.appendChild(pessoa(id));
@@ -272,7 +408,7 @@ export class PartidaOnline {
     const mostrar = (id, sim) => { $(id, this.tela).hidden = !sim; };
     mostrar("#btn-empate", minha && emJogo);
     mostrar("#btn-desistir", minha && emJogo);
-    mostrar("#btn-revanche", minha && p?.resultado && e.mesa.brancas && e.mesa.pretas);
+    mostrar("#btn-revanche", minha && p?.resultado && e.mesa.brancas && e.mesa.pretas && !e.fila.length);
     mostrar("#btn-levantar", minha && !emJogo);
     mostrar("#btn-girar", !minha);
     const empate = $("#btn-empate", this.tela);
@@ -283,6 +419,16 @@ export class PartidaOnline {
     rev.disabled = pedi;
     rev.lastChild.textContent = pedi ? " Aguardando…" : " Revanche";
     $("#btn-sair-texto", this.tela).textContent = this.host ? "Encerrar sala" : "Sair da sala";
+  }
+
+  /** Frase do menu de pausa: quem está jogando precisa saber que o tempo corre. */
+  atualizarAvisoMenu() {
+    const p = this.partida;
+    const jogando = Boolean(this.cliente.minhaCor && p && !p.resultado);
+    const pos = this.cliente.minhaPosicaoFila;
+    if (jogando) this.menu.definirSub("⚠ A partida continua: o seu relógio não para!", true);
+    else if (pos) this.menu.definirSub(`🎫 Você é o #${pos} da fila`);
+    else this.menu.definirSub(`Sala ${this.estado.config.nome} · código ${this.estado.salaId}`);
   }
 
   atualizarConexao() {
@@ -324,6 +470,7 @@ export class PartidaOnline {
     if (!p?.resultado) return;
     const chave = p.tabuleiro + p.resultado.tipo;
     if (this.resultadoVisto === chave) return;
+    if (this.batalha.aberta) return; // o rei caiu na batalha: o resultado aparece depois da fanfarra
     this.resultadoVisto = chave;
     const res = p.resultado;
     const minha = this.cliente.minhaCor;
@@ -340,18 +487,85 @@ export class PartidaOnline {
     const icone = venci ? "🏆" : perdi ? "😵" : res.vencedor ? "🏆" : "🤝";
     const frase = venci ? "Você venceu!" : perdi ? "Não foi desta vez…" : res.vencedor ? `${nomeV} venceu!` : "Ninguém perdeu hoje.";
     const botoes = [{ texto: "Fechar", valor: "fechar", classe: "secundario" }];
-    if (minha && e.mesa.brancas && e.mesa.pretas) botoes.push({ texto: "⚔ Revanche", valor: "revanche", classe: "primario" });
+    const gira = e.fila.length > 0;
+    if (minha && e.mesa.brancas && e.mesa.pretas && !gira) botoes.push({ texto: "⚔ Revanche", valor: "revanche", classe: "primario" });
+    this.fecharJanelaFim();
+    const ctrl = new AbortController();
+    this.janelaFim = ctrl;
     const escolha = await abrirModal({
       titulo: TITULO_RESULTADO[res.tipo] || "Fim de jogo",
       classe: "modal-fim",
-      conteudo: `<div class="fim-icone ${perdi ? "aperto" : "trofeu"}">${icone}</div><p class="fim-texto"></p><p class="fim-motivo"></p>`,
+      cancelar: ctrl.signal,
+      conteudo: `<div class="fim-icone ${perdi ? "aperto" : "trofeu"}">${icone}</div><p class="fim-texto"></p><p class="fim-motivo"></p>${gira ? `<p class="fim-gira">🔄 Tem gente na fila: a mesa vai girar</p>` : ""}`,
       aoAbrir: (r) => {
         r.querySelector(".fim-texto").textContent = frase;
         r.querySelector(".fim-motivo").textContent = textoResultado(res);
       },
       botoes,
     });
+    if (this.janelaFim === ctrl) this.janelaFim = null;
     if (escolha === "revanche") this.cliente.pedirRevanche();
+  }
+
+  fecharJanelaFim() {
+    this.janelaFim?.abort();
+    this.janelaFim = null;
+  }
+
+  /* ------------------------------------------------------------ fila: chamada */
+
+  /** "Sua vez! Sentar?" — abre quando a chamada do estado é para mim. */
+  async verificarChamada() {
+    const c = this.estado?.chamada;
+    if (!c || c.id !== this.cliente.meuId) {
+      // A chamada acabou (aceitei, recusei, expirou...): fecha o aviso se estiver aberto.
+      this.chamadaAberta?.abort();
+      this.chamadaAberta = null;
+      return;
+    }
+    if (this.chamadaVista === c.n || this.fechada) return;
+    this.chamadaVista = c.n;
+    this.menu.fechar({ silencioso: true });
+    this.fecharJanelaFim(); // o aviso da chamada é o que importa agora
+    const ctrl = new AbortController();
+    this.chamadaAberta = ctrl;
+    tocar("inicio");
+    try { navigator.vibrate?.([120, 60, 120]); } catch { /* sem vibração */ }
+    const ok = await abrirModal({
+      titulo: "Sua vez! Sentar?",
+      classe: "modal-chamada",
+      fechavel: false,
+      cancelar: ctrl.signal,
+      conteudo: `
+        <div class="chamada-icone">🪑</div>
+        <p class="chamada-texto">Chegou a sua vez de jogar de <strong class="chamada-cor"></strong>!</p>
+        <div class="chamada-barra"><i></i></div>
+        <p class="chamada-tempo"><b class="contagem-chamada"></b> s para aceitar</p>`,
+      aoAbrir: (r) => {
+        r.querySelector(".chamada-cor").textContent = c.cor;
+        this.atualizarContagens();
+      },
+      botoes: [
+        { texto: "Agora não", valor: false, classe: "secundario" },
+        { texto: "🪑 Sentar!", valor: true, classe: "primario" },
+      ],
+    });
+    if (this.chamadaAberta === ctrl) this.chamadaAberta = null;
+    if (ok === null) return; // fechado de fora: a chamada já não vale
+    if (this.estado?.chamada?.n === c.n) this.cliente.responderChamada(ok);
+  }
+
+  /** Contagem regressiva da chamada (na fila e no aviso), a cada 100 ms. */
+  atualizarContagens() {
+    const c = this.estado?.chamada;
+    if (!c) return;
+    const ms = restanteChamada(c);
+    const s = String(Math.ceil(ms / 1000));
+    for (const el of document.querySelectorAll(".contagem-chamada")) if (el.textContent !== s) el.textContent = s;
+    for (const el of document.querySelectorAll(".chamada-barra i")) {
+      el.style.transform = `scaleX(${Math.max(0, ms / (c.prazoMs || 1))})`;
+      el.classList.toggle("urgente", ms < 5000);
+    }
   }
 
   /* ------------------------------------------------------------ botões e saída */
@@ -368,7 +582,13 @@ export class PartidaOnline {
       if (ok) this.cliente.desistir();
     });
     on("#btn-revanche", () => { tocar("pop"); this.cliente.pedirRevanche(); });
+    on("#btn-regras", () => abrirRegras());
     on("#btn-levantar", () => { tocar("pop"); this.cliente.levantar(); });
+    on("#btn-fila", () => {
+      tocar("pop");
+      if (this.cliente.minhaPosicaoFila) this.cliente.sairFila();
+      else this.cliente.entrarFila();
+    });
     on("#btn-girar", () => {
       this.orientacao = this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas";
       this.tabuleiro.definirOrientacao(this.orientacao);
@@ -407,6 +627,12 @@ export class PartidaOnline {
 
   parar() {
     this.fechada = true;
+    this.chamadaAberta?.abort();
+    this.janelaConfronto?.abort();
+    this.batalha.destruir();
+    pararMusicaTabuleiro();
+    this.fecharJanelaFim();
+    this.menu.fechar({ silencioso: true });
     clearInterval(this.relogioTimer);
     window.removeEventListener("beforeunload", this.avisoSaida);
     document.getElementById("conexao").hidden = true;

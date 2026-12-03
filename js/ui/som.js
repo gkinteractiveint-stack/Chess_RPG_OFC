@@ -61,7 +61,37 @@ const SONS = {
   empate: () => [523, 440].forEach((f, i) => tom(f, 0.3, "sine", 0.12, i * 0.15)),
   pop: () => tom(520, 0.06, "sine", 0.1, 0, 380),
   tique: () => tom(1200, 0.03, "square", 0.025),
+
+  /* ----- Modo RPG ----- */
+  // Investida sobre uma peça com contra-ataque: "clang!" de espadas.
+  investida: () => { tom(1320, 0.25, "square", 0.05, 0, -500); tom(990, 0.3, "sawtooth", 0.04, 0.02, -300); toc(0.6, 2200); },
+  // Entrada na batalha: ruído subindo + pancada.
+  choque: () => { ruido(0.55, 0.35, 400, 4000); tom(90, 0.5, "sawtooth", 0.12, 0.3, -50); },
+  cursor: () => tom(1500, 0.035, "square", 0.04),
+  confirmar: () => { tom(880, 0.05, "square", 0.05); tom(1320, 0.07, "square", 0.05, 0.05); },
+  golpe: () => { ruido(0.12, 0.5, 2500, 600); tom(180, 0.12, "square", 0.09, 0, -100); },
+  critico: () => { ruido(0.18, 0.7, 3500, 800); tom(260, 0.2, "sawtooth", 0.1, 0, -180); tom(1400, 0.12, "square", 0.05, 0.05, 400); },
+  magia: () => [660, 880, 1175, 1568].forEach((f, i) => tom(f, 0.22, "triangle", 0.07, i * 0.06, 120)),
+  cura: () => [784, 988, 1319].forEach((f, i) => tom(f, 0.3, "sine", 0.09, i * 0.09, 60)),
+  escudo: () => { tom(520, 0.18, "triangle", 0.09, 0, 260); tom(780, 0.22, "sine", 0.06, 0.05); },
+  morte: () => { tom(400, 0.6, "sawtooth", 0.07, 0, -360); ruido(0.5, 0.25, 900, 120); },
 };
+
+/** Ruído com filtro varrendo de "de" até "ate" Hz (golpes, explosões, vento). */
+function ruido(dur = 0.2, vol = 0.4, de = 2000, ate = 400) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime;
+  const buf = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  const src = a.createBufferSource(); src.buffer = buf;
+  const f = a.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 0.8;
+  f.frequency.setValueAtTime(de, t);
+  f.frequency.exponentialRampToValueAtTime(Math.max(40, ate), t + dur);
+  const g = a.createGain(); g.gain.value = vol;
+  src.connect(f).connect(g).connect(a.destination);
+  src.start(t);
+}
 
 export function tocar(nome) {
   if (mudo) return;

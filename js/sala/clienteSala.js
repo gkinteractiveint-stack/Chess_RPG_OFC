@@ -8,11 +8,11 @@
  *  • mede a latência com ping/pong.
  *
  * Eventos: "estado"(campos|null), "rejeitada"(motivo), "aviso"(texto, nivel),
- *          "chat"(msg), "latencia"(ms), "desconectado"()
+ *          "chat"(msg), "latencia"(ms), "desconectado"(), "chamada"({prazoMs, cor})
  */
 import { CONFIG } from "../config.js";
 import { MSG } from "../rede/protocolo.js";
-import { ancorarRelogio, corDe } from "./estadoSala.js";
+import { ancorarRelogio, corDe, posicaoNaFila } from "./estadoSala.js";
 
 export class ClienteSala {
   constructor({ transporte, meuId, meuNome }) {
@@ -30,6 +30,10 @@ export class ClienteSala {
   get tipoConexao() { return this.t.tipo; }
   get minhaCor() { return corDe(this.estado, this.meuId); }
   get souHost() { return this.estado?.hostId === this.meuId; }
+  /** 1, 2, 3… se estou na fila; 0 se não. */
+  get minhaPosicaoFila() { return posicaoNaFila(this.estado, this.meuId); }
+  /** A chamada aberta é para mim? */
+  get fuiChamado() { return this.estado?.chamada?.id === this.meuId; }
 
   /** Conecta e espera o primeiro estado completo. */
   iniciar(timeoutMs = 15000) {
@@ -69,7 +73,7 @@ export class ClienteSala {
         }
         Object.assign(this.estado, m.campos);
         this.estado.versao = m.versao;
-        if ("partida" in m.campos) ancorarRelogio(this.estado);
+        ancorarRelogio(this.estado, m.campos);
         this.emitir("estado", m.campos);
         break;
 
@@ -80,6 +84,7 @@ export class ClienteSala {
         break;
       case MSG.AVISO: this.emitir("aviso", m.texto, m.nivel); break;
       case MSG.CHAT: this.emitir("chat", m); break;
+      case MSG.CHAMADA: this.emitir("chamada", m); break;
       case MSG.RECUSADO: this._recusado?.(m.motivo); this.emitir("aviso", m.motivo, "erro"); break;
       default: break;
     }
@@ -94,6 +99,11 @@ export class ClienteSala {
   responderEmpate(aceito) { this.enviar({ tipo: MSG.RESPONDER_EMPATE, aceito }); }
   pedirRevanche() { this.enviar({ tipo: MSG.REVANCHE }); }
   chat(texto) { this.enviar({ tipo: MSG.CHAT, texto }); }
+  entrarFila() { this.enviar({ tipo: MSG.ENTRAR_FILA }); }
+  sairFila() { this.enviar({ tipo: MSG.SAIR_FILA }); }
+  /** Xadrez RPG: decidir o confronto ou agir na batalha. */
+  responder(resposta) { this.enviar({ tipo: MSG.RESPONDER, resposta }); }
+  responderChamada(aceito) { this.enviar({ tipo: MSG.ACEITAR_ASSENTO, aceito: Boolean(aceito) }); }
 
   sair() {
     clearInterval(this.pinger);

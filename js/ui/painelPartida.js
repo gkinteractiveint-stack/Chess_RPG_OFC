@@ -67,6 +67,7 @@ export class PainelPartida {
         <div class="jogador-info">
           <div class="jogador-nome"><span></span><span class="bolhas" aria-label="pensando"><i></i><i></i><i></i></span></div>
           <div class="capturas"></div>
+          <div class="rpg-contra" hidden></div>
         </div>
         <div class="relogio"><span class="relogio-icone">⏱</span><span class="relogio-tempo">--:--</span></div>`;
       $(".jogador-nome span", c).textContent = this.nomes[cor]; // textContent: nomes vêm de usuários
@@ -74,6 +75,31 @@ export class PainelPartida {
       c.classList.remove("entrar"); void c.offsetWidth; c.classList.add("entrar");
     }
     if (this._ultimasPecas) this.atualizarCapturas(this._ultimasPecas, this._pecasIniciais);
+    this.atualizarRPG(this._extras, false);
+  }
+
+  /**
+   * Modo RPG: contra-ataques ⚔ de cada lado + bolinhas das investidas
+   * que faltam para o próximo. extras = { contra, inv, porContra } ou null.
+   */
+  atualizarRPG(extras, animar = true) {
+    const antes = this._extras;
+    this._extras = extras;
+    for (const cor of ["brancas", "pretas"]) {
+      const el = $(".rpg-contra", this.cartaoDe(cor));
+      if (!el) continue;
+      if (!extras?.contra) { el.hidden = true; continue; }
+      const n = extras.contra[cor];
+      const prog = extras.inv[cor] % extras.porContra;
+      const pips = Array.from({ length: extras.porContra }, (_, i) => `<i class="${i < prog ? "cheio" : ""}"></i>`).join("");
+      const html = `<span class="qtd" title="Contra-ataques disponíveis">⚔ ${n}</span><span class="pips" title="Investidas até o próximo contra-ataque">${pips}</span>`;
+      el.hidden = false;
+      el.classList.toggle("zero", n === 0);
+      if (el.innerHTML !== html) el.innerHTML = html;
+      if (animar && antes?.contra && n > antes.contra[cor]) {
+        el.classList.remove("ganhou"); void el.offsetWidth; el.classList.add("ganhou");
+      }
+    }
   }
 
   /** Atualiza os dois relógios. Chamado ~10x por segundo. */

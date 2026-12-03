@@ -8,7 +8,7 @@ import { tocar, alternarMudo, estaMudo } from "./ui/som.js";
 import { toast } from "./ui/toast.js";
 import { abrirModal, mostrarCarregando } from "./ui/modal.js";
 import { PartidaLocal } from "./jogo/partidaLocal.js";
-import { obterRegras } from "./regras/index.js";
+import { obterRegras, listarVariantes } from "./regras/index.js";
 import { niveisDoBot } from "./jogo/botGenerico.js";
 import { TelaLobby } from "./lobby/telaLobby.js";
 import { reservarSala, obterSala, normalizarCodigo } from "./lobby/lobby.js";
@@ -89,6 +89,19 @@ function montarInicio() {
 /* ---------------------------------------------------------------- partida local */
 let partida = null;
 
+/** Chips "Modo de jogo" (Xadrez RPG / Clássico) — a escolha fica salva. */
+function chipsVariante() {
+  const salva = armazenamento.ler("xadrez.variante", CONFIG.VARIANTE_PADRAO);
+  return listarVariantes().map((v) => `
+    <label class="chip"><input type="radio" name="variante" value="${v.id}" ${v.id === salva ? "checked" : ""}/>
+    <span>${v.id === "rpg" ? "⚔ " : "♟ "}${v.nome}</span></label>`).join("");
+}
+function lerVariante(raiz) {
+  const v = raiz.querySelector("input[name=variante]:checked")?.value || CONFIG.VARIANTE_PADRAO;
+  armazenamento.gravar("xadrez.variante", v);
+  return v;
+}
+
 async function configurarLocal() {
   tocar("pop");
   const apelido = $("#apelido").value.trim() || "Jogador 1";
@@ -105,6 +118,7 @@ async function configurarLocal() {
         <label class="campo"><span><i class="bolinha brancas"></i>Brancas</span><input id="nome-brancas" maxlength="20" /></label>
         <label class="campo"><span><i class="bolinha pretas"></i>Pretas</span><input id="nome-pretas" maxlength="20" /></label>
       </div>
+      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante()}</div>
       <p class="rotulo">Controle de tempo</p>
       <div class="chips">${chips}</div>
       <label class="interruptor"><input type="checkbox" id="girar-auto" ${armazenamento.ler("xadrez.girarAuto") === "1" ? "checked" : ""}/>
@@ -118,6 +132,7 @@ async function configurarLocal() {
           pretas: raiz.querySelector("#nome-pretas").value.trim() || "Convidado",
           tempo: raiz.querySelector("input[name=tempo]:checked")?.value || CONFIG.TEMPO_PADRAO,
           girarAuto: raiz.querySelector("#girar-auto").checked,
+          variante: lerVariante(raiz),
         }),
       },
     ],
@@ -138,6 +153,7 @@ async function configurarLocal() {
     tempo: escolha.tempo,
     nomes: { brancas: escolha.brancas, pretas: escolha.pretas },
     girarAuto: escolha.girarAuto,
+    variante: escolha.variante,
     aoSair: voltarInicio,
   });
 }
@@ -169,6 +185,7 @@ async function configurarBot() {
     titulo: "Desafiar o bot 🤖",
     classe: "modal-config",
     conteudo: `
+      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante()}</div>
       <p class="rotulo">Nível</p><div class="chips">${chipsNivel}</div>
       <p class="rotulo">Você joga de</p><div class="chips">${chipsCor}</div>
       <p class="rotulo">Controle de tempo</p><div class="chips">${chipsTempo}</div>`,
@@ -180,6 +197,7 @@ async function configurarBot() {
           nivel: raiz.querySelector("input[name=nivel]:checked")?.value || niveis[0].id,
           cor: raiz.querySelector("input[name=cor]:checked")?.value || "brancas",
           tempo: raiz.querySelector("input[name=tempo]:checked")?.value || "livre",
+          variante: lerVariante(raiz),
         }),
       },
     ],
@@ -201,6 +219,7 @@ async function configurarBot() {
     tempo: escolha.tempo,
     nomes: { [corHumano]: apelido, [corBot]: `Bot · ${nomeNivel}` },
     bot: { cor: corBot, nivel: escolha.nivel },
+    variante: escolha.variante,
     aoSair: voltarInicio,
   });
 }
@@ -282,9 +301,14 @@ async function entrarSalaOnline(codigoBruto, intencao = "auto") {
     cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual() });
     await cliente.iniciar();
     const e = cliente.estado;
-    const livre = !e.mesa.brancas || !e.mesa.pretas;
-    if (intencao !== "assistir" && livre && !cliente.minhaCor) cliente.sentar();
-    else if (intencao === "sentar" && !livre) toast("A mesa encheu — você entrou como espectador", "alerta");
+    // Assento livre só vale se ninguém espera na fila (senão seria furar a fila).
+    const livre = (!e.mesa.brancas || !e.mesa.pretas) && !e.fila.length && !e.chamada;
+    const jaTenhoLugar = cliente.minhaCor || cliente.minhaPosicaoFila;
+    if (!jaTenhoLugar) {
+      if (intencao === "fila") cliente.entrarFila(); // o host senta direto se der
+      else if (intencao !== "assistir" && livre) cliente.sentar();
+      else if (intencao === "sentar") toast("A mesa encheu — entre na fila para jogar 🎫", "alerta");
+    }
     espera.fechar();
     abrirSala(cliente, null);
     toast(transporte.tipo === "p2p" ? "Conectado: P2P direto ⚡" : "Conectado via servidor (plano B)", transporte.tipo === "p2p" ? "sucesso" : "alerta");

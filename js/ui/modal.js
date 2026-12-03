@@ -12,8 +12,9 @@
  * @param {string} [o.classe]  classe extra (ex. "modal-fim")
  * @param {boolean} [o.fechavel=true]
  * @param {(raiz:HTMLElement)=>void} [o.aoAbrir]
+ * @param {AbortSignal} [o.cancelar]  fecha o modal "de fora" (resolve com null) — ex.: o prazo da chamada acabou
  */
-export function abrirModal({ titulo, conteudo = "", botoes = [], classe = "", fechavel = true, aoAbrir }) {
+export function abrirModal({ titulo, conteudo = "", botoes = [], classe = "", fechavel = true, aoAbrir, cancelar }) {
   return new Promise((resolver) => {
     const fundo = document.createElement("div");
     fundo.className = "modal-fundo";
@@ -27,7 +28,10 @@ export function abrirModal({ titulo, conteudo = "", botoes = [], classe = "", fe
     const corpo = fundo.querySelector(".modal-conteudo");
     if (typeof conteudo === "string") corpo.innerHTML = conteudo; else corpo.appendChild(conteudo);
 
+    let fechado = false;
     const fechar = (valor) => {
+      if (fechado) return;
+      fechado = true;
       document.removeEventListener("keydown", tecla);
       fundo.classList.add("saindo");
       setTimeout(() => fundo.remove(), 220);
@@ -44,7 +48,9 @@ export function abrirModal({ titulo, conteudo = "", botoes = [], classe = "", fe
       caixaBotoes.appendChild(el);
     }
     fundo.addEventListener("pointerdown", (e) => { if (e.target === fundo && fechavel) fechar(null); });
+    if (cancelar?.aborted) { resolver(null); return; }
     document.addEventListener("keydown", tecla);
+    cancelar?.addEventListener("abort", () => fechar(null), { once: true });
     document.body.appendChild(fundo);
     aoAbrir?.(fundo);
     fundo.querySelector(".modal-botoes .botao:last-child")?.focus();

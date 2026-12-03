@@ -19,6 +19,9 @@
  *   jogadasLegais(casa)         → [{de, para, captura, promocao, opcoesPromocao}]
  *   podeSelecionar(casa, peca)  → bool  (de quem é a vez / quem sou eu)
  *   aoJogar({de, para, promocao}) → bool | Promise<bool>  (false = rejeitada, peça volta)
+ *   aoInspecionar(casa, peca)   → tocou numa peça (sua ou não): mostra a ficha (modo RPG)
+ *
+ * Peças com { hp, hpMax } (modo RPG) ganham uma barrinha de vida quando feridas.
  */
 import { svgPeca } from "./pecas.js";
 import { explosao, respingo } from "./efeitos.js";
@@ -143,7 +146,7 @@ export class Tabuleiro {
     el.className = `peca ${peca.cor}`;
     el.dataset.tipo = peca.tipo;
     el.dataset.cor = peca.cor;
-    el.innerHTML = `<div class="peca-corpo">${svgPeca(peca.tipo)}</div>`;
+    el.innerHTML = `<div class="peca-corpo">${svgPeca(peca.tipo)}</div><div class="vida"><i></i></div>`;
     this.posicionar(el, casa);
     this.camPecas.appendChild(el);
     return el;
@@ -262,6 +265,38 @@ export class Tabuleiro {
 
     this.els = novos;
     this.mapa = { ...mapa };
+    this.atualizarVidas(mapa);
+  }
+
+  /** Barrinhas de vida (modo RPG): só aparecem nas peças feridas. */
+  atualizarVidas(mapa) {
+    for (const [casa, el] of Object.entries(this.els)) {
+      const p = mapa[casa];
+      if (!p?.hpMax) { el.classList.remove("ferida"); continue; }
+      const k = Math.max(0, p.hp / p.hpMax);
+      el.style.setProperty("--vida", k);
+      el.dataset.vida = k > 0.5 ? "alta" : k > 0.25 ? "media" : "baixa";
+      el.classList.toggle("ferida", p.hp < p.hpMax);
+    }
+  }
+
+  /**
+   * Anuncia um confronto: casas das equipes brilham (vermelho = ataque,
+   * azul = defesa) e espadas cruzadas giram sobre a peça atacada. null limpa.
+   */
+  marcarConfronto(p) {
+    this.camCasas.querySelectorAll(".equipe-ataque, .equipe-defesa").forEach((c) => c.classList.remove("equipe-ataque", "equipe-defesa"));
+    this.camEfeitos.querySelectorAll(".espadas-confronto").forEach((e) => e.remove());
+    if (!p?.equipes) return;
+    for (const m of p.equipes.atacantes) this.casasEls[m.casa]?.classList.add("equipe-ataque");
+    for (const m of p.equipes.defensores) this.casasEls[m.casa]?.classList.add("equipe-defesa");
+    const { x, y } = this.xy(p.alvo);
+    const e = document.createElement("div");
+    e.className = "espadas-confronto";
+    e.textContent = "⚔️";
+    e.style.setProperty("--x", x);
+    e.style.setProperty("--y", y);
+    this.camEfeitos.appendChild(e);
   }
 
   /** Peças caem do céu, fileira por fileira (início de partida). */
@@ -426,6 +461,7 @@ export class Tabuleiro {
       return;
     }
     const peca = this.mapa[casa];
+    if (peca) this.op.aoInspecionar?.(casa, peca);
     if (peca && this.op.podeSelecionar?.(casa, peca)) {
       const jaSelecionada = this.selecionada === casa;
       if (!jaSelecionada) this.selecionar(casa);

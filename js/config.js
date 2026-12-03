@@ -18,14 +18,34 @@ export const CONFIG = {
   PERMITE_ESPECTADORES: true,
   /** Segundos para aceitar o assento quando chega a vez. */
   TEMPO_ACEITAR_ASSENTO: 15,
+  /** Pausa entre o fim da partida e o giro da mesa (dá tempo de ver o resultado). */
+  ATRASO_ROTACAO_MS: 4000,
   /** Segundos que um jogador da mesa tem para reconectar. */
   TEMPO_RECONEXAO: 60,
   /** Intervalo do heartbeat do host (ms). */
   HEARTBEAT_MS: 1000,
   /** Sem heartbeat do host por este tempo → migração de host (ms). */
   TIMEOUT_HOST_MS: 4000,
-  /** Variante usada quando nada for escolhido. */
-  VARIANTE_PADRAO: "classico",
+  /** Variante usada quando nada for escolhido ("rpg" = xadrez com batalhas; "classico"). */
+  VARIANTE_PADRAO: "rpg",
+
+  /* ----- Modo RPG: músicas da batalha ----- */
+  /** Faixas da batalha. "fanfare" = segundo em que começa a fanfarra final da música:
+   *  enquanto a luta dura, a música volta para "loop" antes de chegar lá; quando a luta
+   *  acaba, pula direto para a fanfarra. Ajuste os segundos se o corte não ficar no ponto certo. */
+  MUSICA_BATALHA: {
+    normal: { src: "assets/musica/Combate_pecas_normais.mp3", loop: 0, fanfare: 164.8 },
+    rei: { src: "assets/musica/Combate_rei_envolvido.mp3", loop: 0, fanfare: 164.8 },
+  },
+  /** Online: segundos para decidir um confronto / escolher a ação na batalha.
+   *  Se acabar, o host decide sozinho (deixa capturar / ação automática). */
+  RPG_TEMPO_DECISAO: 20,
+  RPG_TEMPO_ACAO: 30,
+  /** Música calma do tabuleiro: toca em loop durante a partida e pausa na batalha. */
+  MUSICA_TABULEIRO: "assets/musica/Song_Of_Calm_Play.mp3",
+  /** Volume das músicas (0 a 1). */
+  VOLUME_MUSICA: 0.55,
+  VOLUME_TABULEIRO: 0.35,
 
   /** Controles de tempo oferecidos (minutos+incremento em segundos). "livre" = sem relógio. */
   CONTROLES_TEMPO: ["1+0", "3+2", "5+0", "10+0", "10+5", "15+10", "livre"],

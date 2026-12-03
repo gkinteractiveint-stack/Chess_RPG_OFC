@@ -11,6 +11,12 @@
  * O bot é só "mais um jogador": quando é a vez dele, pedimos a jogada às regras
  * (regras.jogadaBot, que roda num Web Worker) e aplicamos pelo MESMO caminho de
  * uma jogada humana (this.jogar). Nada de atalhos que pulem a validação.
+ *
+ * Xadrez RPG: uma captura pode virar "pendência" (o dono da peça atacada
+ * decide se confronta) e depois uma batalha por turnos. O controlador só
+ * pergunta/mostra e repassa as respostas ao motor (motor.responder); a
+ * batalha é desenhada pela TelaBatalha. O tabuleiro só anda depois que a
+ * tela da batalha fecha.
  */
 import { MotorPartida, textoResultado, TITULO_RESULTADO } from "./motorPartida.js";
 import { pedirJogadaBot } from "./botGenerico.js";
@@ -20,12 +26,17 @@ import { tocar } from "../ui/som.js";
 import { toast } from "../ui/toast.js";
 import { abrirModal } from "../ui/modal.js";
 import { confete } from "../ui/efeitos.js";
+import { MenuPausa } from "../ui/menuPausa.js";
+import { TelaBatalha } from "../ui/telaBatalha.js";
+import { mostrarFicha, perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
+import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
 
 const NOME_COR = { brancas: "Brancas", pretas: "Pretas" };
 const VALOR = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 /** Tempo mínimo de "pensamento" do bot: lances instantâneos parecem robóticos demais. */
 const PENSAR_MIN_MS = 550;
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class PartidaLocal {
   /**
@@ -47,19 +58,31 @@ export class PartidaLocal {
     this.tabuleiro = null;
     this.relogioTimer = null;
     this.tokenBot = 0; // muda a cada nova partida/desfazer: respostas antigas do bot são descartadas
+    this.pausado = false;
+    // Celular: o menu de pausa aqui é uma pausa DE VERDADE (relógio e bot param).
+    this.menu = MenuPausa.da(tela);
+    this.menu.configurar({ titulo: "Pausa", aoAbrir: () => this.pausar(), aoFechar: () => this.retomar() });
+    this.batalha = new TelaBatalha({
+      aoComando: (acao) => this.responder(acao),
+      aoFechar: (id) => this.aposBatalha(id),
+    });
     this.ligarBotoes();
     this.novaPartida();
   }
 
   get bot() { return this.config.bot; }
   get corHumano() { return this.bot ? (this.bot.cor === "brancas" ? "pretas" : "brancas") : null; }
-  vezDoBot() { return Boolean(this.bot) && !this.motor.resultado && this.motor.vezDe === this.bot.cor; }
+  vezDoBot() { return Boolean(this.bot) && !this.motor.resultado && !this.motor.pendencia && this.motor.vezDe === this.bot.cor; }
 
   novaPartida() {
     const { tempo, variante, nomes } = this.config;
     this.tokenBot++;
+    this.janelaConfronto?.abort();
+    if (this.batalha.aberta) this.batalha.destruir();
     this.motor = new MotorPartida({ regrasId: variante, tempo });
     const regras = this.motor.regras;
+    if (regras.batalha) precarregarMusica();
+    tocarMusicaTabuleiro();
     this.pecasIniciais = regras.pecas(regras.estadoInicial());
     this.fimMostrado = false;
 
@@ -67,15 +90,17 @@ export class PartidaLocal {
       this.tabuleiro = new Tabuleiro(this.tela.querySelector("#tabuleiro"), {
         colunas: regras.info.colunas,
         linhas: regras.info.linhas,
-        jogadasLegais: (casa) => (this.motor.resultado ? [] : regras.jogadasLegais(this.motor.estado, casa)),
+        jogadasLegais: (casa) => (this.motor.resultado ? [] : this.motor.regras.jogadasLegais(this.motor.estado, casa)),
         // Pode mexer quem estiver na vez — menos o bot, que joga sozinho.
-        podeSelecionar: (_casa, peca) => !this.motor.resultado && peca.cor === this.motor.vezDe && !this.vezDoBot(),
+        podeSelecionar: (_casa, peca) => !this.motor.resultado && !this.motor.pendencia && peca.cor === this.motor.vezDe && !this.vezDoBot(),
         aoJogar: (jogada) => (this.vezDoBot() ? false : this.jogar(jogada)),
+        aoInspecionar: (_casa, peca) => mostrarFicha(this.tela, peca),
       });
     }
     // Contra o bot, o humano fica sempre "sentado" do lado dele.
     const lado = this.corHumano || "brancas";
     this.tabuleiro.limparFim();
+    this.tabuleiro.marcarConfronto(null);
     this.tabuleiro.bloquear(false);
     this.tabuleiro.definirOrientacao(lado);
     this.painel.definirOrientacao(lado);
@@ -84,6 +109,7 @@ export class PartidaLocal {
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
     this.tela.querySelector("#btn-girar").hidden = Boolean(this.bot);
+    this.tela.querySelector("#btn-regras").hidden = !regras.batalha;
 
     const v = this.motor.visao();
     this.tabuleiro.render(v.pecas, { animar: false });
@@ -105,13 +131,33 @@ export class PartidaLocal {
       toast(r.erro, "erro");
       return false;
     }
+    this.avisarContra(r.lance, cor);
+    if (r.pendente) {
+      // Investida sobre quem tem contra-ataque: a peça ainda NÃO anda — primeiro
+      // o dono da peça atacada decide se confronta.
+      this.tabuleiro.voltar(this.tabuleiro.els[jogada.de]);
+      this.tabuleiro.marcarConfronto(this.motor.pendencia);
+      tocar("investida");
+      this.atualizarTudo();
+      this.tratarPendencia();
+      return true;
+    }
+    this.mostrarLance(r.lance);
+    return true;
+  }
+
+  /** Desenha um lance concluído (normal, captura aceita ou fim de batalha). */
+  mostrarLance(lance) {
     const v = this.motor.visao();
-    this.tabuleiro.render(v.pecas, { lance: r.lance });
+    // Se a defesa venceu a batalha, ninguém desliza: o atacante só "explode".
+    const animado = lance.batalha && !lance.batalha.capturou ? null : lance;
+    this.tabuleiro.render(v.pecas, { lance: animado });
 
     // Som certo para cada tipo de lance.
     if (v.xeque) tocar("xeque");
-    else if (r.lance.captura) tocar("capturar");
-    else if (r.lance.san.startsWith("O-")) tocar("roque");
+    else if (lance.batalha) tocar("pop");
+    else if (lance.captura) tocar("capturar");
+    else if (lance.san.startsWith("O-")) tocar("roque");
     else tocar("mover");
 
     this.atualizarTudo();
@@ -119,7 +165,88 @@ export class PartidaLocal {
       setTimeout(() => this.girarPara(this.motor.vezDe), CONFIG.ANIMACAO_MS + 250);
     }
     this.agendarBot();
-    return true;
+  }
+
+  avisarContra(lance, cor) {
+    if (!lance?.ganhouContra) return;
+    const quem = this.bot ? (cor === this.bot.cor ? "O bot ganhou" : "Você ganhou") : `${NOME_COR[cor]} ganharam`;
+    toast(`⚔ ${quem} +1 contra-ataque!`, "sucesso");
+  }
+
+  /* ------------------------------------------------ Xadrez RPG: confronto e batalha */
+
+  /** Há algo esperando resposta? Pergunta a quem deve (ou deixa o bot decidir). */
+  async tratarPendencia() {
+    const p = this.motor.pendencia;
+    if (!p || this.pausado) return;
+    if (p.tipo === "batalha") { this.sincronizarBatalha(); return; }
+    // Decisão de confronto
+    this.atualizarStatus();
+    if (this.bot && p.cor === this.bot.cor) {
+      const token = ++this.tokenBot;
+      this.painel.definirPensando(this.bot.cor);
+      await espera(1100);
+      if (token !== this.tokenBot) return;
+      this.painel.definirPensando(null);
+      const resp = this.motor.regras.respostaBot(this.motor.estado, p.cor);
+      toast(resp.confrontar ? "🤖 O bot gastou um contra-ataque: CONFRONTO!" : "🤖 O bot deixou capturar", resp.confrontar ? "alerta" : "info");
+      this.responder(resp);
+      return;
+    }
+    if (this.janelaConfronto && !this.janelaConfronto.signal.aborted) return; // já está perguntando
+    this.janelaConfronto = new AbortController();
+    const contra = this.motor.visao().extras?.contra?.[p.cor] ?? 0;
+    const sim = await perguntarConfronto(p, {
+      nome: this.bot ? null : this.config.nomes[p.cor],
+      contra,
+      cancelar: this.janelaConfronto.signal,
+    });
+    if (this.janelaConfronto.signal.aborted) return;
+    this.janelaConfronto = null;
+    this.responder({ confrontar: sim });
+  }
+
+  /** Repassa uma resposta (confronto ou ação de batalha) ao motor. */
+  responder(resposta) {
+    const p = this.motor.pendencia;
+    if (!p) return;
+    const r = this.motor.responder(resposta, p.cor);
+    if (!r.ok) { toast(r.erro, "erro"); this.tratarPendencia(); return; }
+    if (p.tipo === "confronto") {
+      this.tabuleiro.marcarConfronto(null);
+      if (r.lance) { this.mostrarLance(r.lance); return; } // deixou capturar
+    }
+    this.sincronizarBatalha();
+  }
+
+  /** Manda o estado atual da batalha para a tela (e chama o bot, se for a vez dele). */
+  sincronizarBatalha() {
+    const b = this.motor.regras.batalha?.(this.motor.estado);
+    if (!b) return;
+    this.atualizarStatus();
+    this.batalha.sincronizar(b, {
+      lado: this.corHumano || this.tabuleiro.orientacao,
+      controla: (cor) => !this.bot || cor === this.corHumano,
+      rotuloEspera: () => "🤖 Bot pensando…",
+    });
+    this.agendarBotBatalha();
+  }
+
+  async agendarBotBatalha() {
+    const p = this.motor.pendencia;
+    if (!this.bot || p?.tipo !== "batalha" || p.cor !== this.bot.cor || this.pausado) return;
+    const token = ++this.tokenBot;
+    await this.batalha.ocioso();
+    await espera(650);
+    if (token !== this.tokenBot || this.motor.pendencia?.tipo !== "batalha") return;
+    this.responder(this.motor.regras.respostaBot(this.motor.estado, this.bot.cor));
+  }
+
+  /** A tela da batalha fechou (fanfarra acabou): agora o tabuleiro mostra o resultado. */
+  aposBatalha(id) {
+    tocarMusicaTabuleiro(); // de volta ao tabuleiro: a música calma retoma
+    const lance = this.motor.ultimoLance;
+    if (lance?.batalha?.id === id) this.mostrarLance(lance);
   }
 
   /** Se for a vez do bot, pede a jogada e aplica quando chegar. */
@@ -158,14 +285,22 @@ export class PartidaLocal {
     this.painel.atualizarHistorico(v.historico);
     this.painel.atualizarCapturas(v.pecas, this.pecasIniciais);
     this.painel.atualizarRelogios(this.motor.relogio);
-    this.tela.querySelector("#btn-desfazer").disabled = this.motor.lances.length === 0;
-    if (v.resultado) this.mostrarFim(v);
+    this.tela.querySelector("#btn-desfazer").disabled = this.motor.lances.length === 0 || Boolean(v.pendencia);
+    this.painel.atualizarRPG(v.extras);
+    if (v.resultado && !this.batalha.aberta) this.mostrarFim(v);
     else this.atualizarStatus();
   }
 
   atualizarStatus() {
     const v = this.motor.visao();
     if (v.resultado) return;
+    const p = v.pendencia;
+    if (p?.tipo === "confronto") {
+      const quem = this.bot ? (p.cor === this.bot.cor ? "🤖 O bot decide se confronta…" : "⚔ Investida! Confrontar?") : `⚔ Investida! ${NOME_COR[p.cor]} decidem…`;
+      this.painel.definirStatus(quem, "xeque");
+      return;
+    }
+    if (p?.tipo === "batalha") { this.painel.definirStatus("⚔ Batalha em andamento!", "xeque"); return; }
     if (this.vezDoBot()) this.painel.definirStatus(v.xeque ? "Xeque no bot! 🤖 pensando…" : "🤖 Bot pensando…", v.xeque ? "xeque" : "bot");
     else if (v.xeque) this.painel.definirStatus(this.bot ? "Xeque! Defenda seu rei!" : `Xeque! ${NOME_COR[v.vezDe]} precisam se defender`, "xeque");
     else if (this.bot) this.painel.definirStatus("Sua vez!", v.vezDe);
@@ -183,6 +318,30 @@ export class PartidaLocal {
     }
   }
 
+  /** Menu de pausa aberto: congela relógio, cancela o bot e trava o tabuleiro. */
+  pausar() {
+    if (this.motor.resultado) { this.menu.definirSub("Partida encerrada"); return; }
+    this.pausado = true;
+    this.motor.pausarRelogio();
+    this.tokenBot++; // o bot que estava pensando "esquece" a jogada; pensa de novo ao voltar
+    this.painel.definirPensando(null);
+    this.tabuleiro.bloquear(true);
+    this.painel.atualizarRelogios(this.motor.relogio);
+    const livre = this.config.tempo === "livre";
+    this.menu.definirSub(livre ? "Respire fundo… 😌" : "⏱ O relógio está parado");
+  }
+
+  retomar() {
+    if (!this.pausado) return;
+    this.pausado = false;
+    if (this.motor.resultado) return;
+    this.motor.retomarRelogio();
+    this.tabuleiro.bloquear(false);
+    this.atualizarStatus();
+    this.agendarBot();
+    this.tratarPendencia();
+  }
+
   girarPara(cor) {
     this.tabuleiro.definirOrientacao(cor);
     this.painel.definirOrientacao(cor);
@@ -192,7 +351,7 @@ export class PartidaLocal {
   /** Desfazer (só contra o bot): volta até ser a vez do humano de novo. */
   desfazer() {
     const n = this.motor.lances.length;
-    if (!n) return;
+    if (!n || this.motor.pendencia || this.batalha.aberta) return;
     this.tokenBot++; // cancela um bot que esteja pensando
     this.painel.definirPensando(null);
     // Se é a vez do humano, o bot já respondeu: volta 2 lances (o dele e o seu).
@@ -307,6 +466,7 @@ export class PartidaLocal {
       this.girarPara(this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas");
     });
     on("#btn-desfazer", () => this.desfazer());
+    on("#btn-regras", () => abrirRegras());
     on("#btn-nova", async () => {
       if (!this.motor.resultado && this.motor.lances.length) {
         const ok = await abrirModal({
@@ -323,8 +483,13 @@ export class PartidaLocal {
 
   /** Para timers e cancela o bot (ao trocar de tela ou começar outra partida). */
   parar() {
+    this.menu.fechar({ silencioso: true });
+    this.pausado = false;
     clearInterval(this.relogioTimer);
     this.tokenBot++;
+    this.janelaConfronto?.abort();
+    this.batalha.destruir();
+    pararMusicaTabuleiro();
   }
 
   /** Botão "Voltar ao início". */

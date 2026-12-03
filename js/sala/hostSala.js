@@ -12,7 +12,21 @@
  * transporte loopback (criarParLocal), então a tela dele é a de um cliente comum.
  *
  * Etapa 2: mesa (2 assentos) + espectadores + revanche.
- * Etapa 3 trará a fila; Etapa 4, heartbeat/reconexão/migração.
+ * Etapa 3: fila, chamada com confirmação ("Sua vez! Sentar?") e giro da mesa.
+ * Etapa 4 trará heartbeat/reconexão/migração.
+ *
+ * ─── Como a fila funciona ────────────────────────────────────────────────
+ *  • Só o host mexe na fila; os outros só PEDEM (entrarFila / sairFila).
+ *  • Assento vago + gente na fila → o 1º da fila é CHAMADO e tem
+ *    CONFIG.TEMPO_ACEITAR_ASSENTO segundos para aceitar. Recusou ou o tempo
+ *    acabou → vai assistir e o próximo é chamado. Uma chamada por vez.
+ *  • Com gente na fila ninguém "fura" sentando direto, e não há revanche:
+ *    ao fim da partida (após CONFIG.ATRASO_ROTACAO_MS) a mesa GIRA:
+ *      vencedorFica → sai quem perdeu; no empate, sai quem está sentado há mais tempo;
+ *      doisSaem     → saem os dois.
+ *    Quem sai vai para o FIM da fila (se houver vaga; senão, vira espectador).
+ *    Quem fica troca de cor: as cores alternam a cada partida.
+ *  • Fila vazia → nada gira: a mesma dupla pode pedir revanche.
  */
 import { CONFIG } from "../config.js";
 import { MSG, limparTexto } from "../rede/protocolo.js";
@@ -22,6 +36,8 @@ import { MotorPartida, textoResultado } from "../jogo/motorPartida.js";
 import { restante } from "../jogo/relogio.js";
 import { corOposta } from "../regras/interface.js";
 import { criarEstadoSala, calcularSucessao, corDe, diffCampos, nomeDe } from "./estadoSala.js";
+
+const NOME_COR = { brancas: "brancas", pretas: "pretas" };
 import { publicarResumo, removerSala } from "../lobby/lobby.js";
 
 export class HostSala {
@@ -47,7 +63,18 @@ export class HostSala {
     this.publicado = null;         // último estado enviado (para calcular deltas)
     this.timers = [];
     this.ultimoResumo = "";
+    // Fila (Etapa 3)
+    this.sentadoEm = new Map();    // id → nº de ordem de quando sentou (empate no vencedorFica)
+    this.seqSentar = 0;
+    this.seqChamada = 0;
+    this.prazoChamada = 0;         // Date.now() em que a chamada expira
+    this.chamadaTimer = null;
+    this.rotacaoTimer = null;
+    this.rotacaoPendente = false;  // fim de partida: esperando para girar a mesa
+    this.fimTratadoDe = null;      // motor cujo fim já agendou o giro
   }
+
+  get vagasFila() { return Math.max(1, Number(this.estado.config.vagasFila) || CONFIG.VAGAS_FILA); }
 
   /** Liga tudo. Devolve o transporte do lado CLIENTE para a tela do host. */
   async iniciar() {
@@ -93,6 +120,9 @@ export class HostSala {
     const e = this.estado;
     const nome = nomeDe(e, id);
     const cor = corDe(e, id);
+    if (e.chamada?.id === id) this.cancelarChamada();
+    e.fila = e.fila.filter((x) => x !== id);
+    this.sentadoEm.delete(id);
     if (cor) {
       // Etapa 2: jogador que cai durante a partida perde por abandono.
       // (Etapa 4: 60 s de tolerância para reconectar.)
@@ -110,6 +140,7 @@ export class HostSala {
     }
     e.espectadores = e.espectadores.filter((x) => x !== id);
     delete e.participantes[id];
+    this.chamarProximo(); // abriu assento (ou o chamado sumiu): próximo da fila
     this.publicar();
   }
 
@@ -134,12 +165,16 @@ export class HostSala {
 
       case MSG.SENTAR: {
         if (cor) return; // já está sentado
+        if (e.chamada?.id === id) { this.aceitarChamada(id); this.publicar(); break; } // = aceitar a chamada
+        // Com gente esperando, a vez é da fila: ninguém fura.
+        if (e.fila.length || e.chamada) {
+          t.enviar({ tipo: MSG.AVISO, texto: "Tem gente na fila — entre na fila para jogar", nivel: "alerta" });
+          return;
+        }
         const pedida = m.cor === "brancas" || m.cor === "pretas" ? m.cor : null;
-        const livre = pedida && !e.mesa[pedida] ? pedida : !e.mesa.brancas ? "brancas" : !e.mesa.pretas ? "pretas" : null;
+        const livre = pedida && !e.mesa[pedida] ? pedida : this.assentoLivre();
         if (!livre) { t.enviar({ tipo: MSG.AVISO, texto: "Não há assento livre", nivel: "erro" }); return; }
-        e.mesa[livre] = id;
-        e.espectadores = e.espectadores.filter((x) => x !== id);
-        this.avisar(`${nomeDe(e, id)} sentou de ${livre}`, "sucesso");
+        this.sentar(id, livre);
         this.talvezIniciarPartida();
         this.publicar();
         break;
@@ -149,7 +184,50 @@ export class HostSala {
         if (!cor || this.partidaEmAndamento()) return;
         e.mesa[cor] = null;
         e.revanche = [];
-        if (!e.espectadores.includes(id)) e.espectadores.push(id);
+        this.sentadoEm.delete(id);
+        this.paraEspectadores(id);
+        this.chamarProximo();
+        this.publicar();
+        break;
+
+      case MSG.ENTRAR_FILA: {
+        if (cor || e.fila.includes(id)) return;
+        // Assento livre e ninguém esperando: fila de um só não faz sentido — senta direto.
+        const livre = this.assentoLivre();
+        if (livre && !e.fila.length && !e.chamada) {
+          this.sentar(id, livre);
+          this.talvezIniciarPartida();
+          this.publicar();
+          break;
+        }
+        if (e.fila.length >= this.vagasFila) {
+          t.enviar({ tipo: MSG.AVISO, texto: `A fila está cheia (${this.vagasFila}/${this.vagasFila})`, nivel: "erro" });
+          return;
+        }
+        e.espectadores = e.espectadores.filter((x) => x !== id);
+        e.fila.push(id);
+        this.avisar(`${nomeDe(e, id)} entrou na fila (#${e.fila.length})`);
+        // A partida já tinha acabado e a dupla ficou na mesa (fila estava vazia):
+        // agora que tem gente esperando, a mesa gira.
+        if (this.motor?.resultado && !this.rotacaoPendente && !this.assentoLivre()) this.agendarRotacao();
+        this.chamarProximo();
+        this.publicar();
+        break;
+      }
+
+      case MSG.SAIR_FILA:
+        if (!e.fila.includes(id)) return;
+        if (e.chamada?.id === id) this.cancelarChamada();
+        this.paraEspectadores(id);
+        this.avisar(`${nomeDe(e, id)} saiu da fila`);
+        this.chamarProximo();
+        this.publicar();
+        break;
+
+      case MSG.ACEITAR_ASSENTO:
+        if (e.chamada?.id !== id) return; // chamada expirou ou era de outra pessoa
+        if (m.aceito) this.aceitarChamada(id);
+        else this.recusarChamada(id, "recusou");
         this.publicar();
         break;
 
@@ -164,6 +242,15 @@ export class HostSala {
           return;
         }
         e.propostaEmpate = null;
+        this.publicar();
+        break;
+      }
+
+      case MSG.RESPONDER: {
+        // Xadrez RPG: decisão de confronto ou ação na batalha (o motor valida a vez).
+        if (!cor || !this.partidaEmAndamento()) return;
+        const r = this.motor.responder(m.resposta, cor, Date.now());
+        if (!r.ok) { t.enviar({ tipo: MSG.AVISO, texto: r.erro, nivel: "erro" }); return; }
         this.publicar();
         break;
       }
@@ -195,6 +282,10 @@ export class HostSala {
 
       case MSG.REVANCHE:
         if (!cor || !this.motor?.resultado) return;
+        if (e.fila.length) {
+          t.enviar({ tipo: MSG.AVISO, texto: "Tem gente na fila: a mesa vai girar 🔄", nivel: "alerta" });
+          return;
+        }
         if (!e.revanche.includes(id)) e.revanche.push(id);
         if (e.mesa.brancas && e.mesa.pretas && e.revanche.includes(e.mesa.brancas) && e.revanche.includes(e.mesa.pretas)) {
           // Revanche: cores invertidas.
@@ -227,16 +318,23 @@ export class HostSala {
       antiga.idParticipante = null; // a mesma pessoa reconectou: vale a conexão nova
       antiga.fechar();
     }
-    const voltando = Boolean(corDe(e, id) || e.espectadores.includes(id));
-    if (!voltando && !e.config.permiteEspectadores && e.mesa.brancas && e.mesa.pretas) {
-      t.enviar({ tipo: MSG.RECUSADO, motivo: "A sala está cheia e não aceita espectadores" });
+    const voltando = Boolean(corDe(e, id) || e.espectadores.includes(id) || e.fila.includes(id));
+    // Sem espectadores, quem chega precisa de um lugar: assento livre ou vaga na fila.
+    const semLugar = e.mesa.brancas && e.mesa.pretas && e.fila.length >= this.vagasFila;
+    if (!voltando && !e.config.permiteEspectadores && semLugar) {
+      t.enviar({ tipo: MSG.RECUSADO, motivo: "A sala está cheia (mesa e fila) e não aceita espectadores" });
       setTimeout(() => t.fechar(), 300);
       return;
     }
     t.idParticipante = id;
     this.conexoes.set(id, t);
     e.participantes[id] = { nome: limparTexto(m.nome) || "Anônimo", conectado: true };
-    if (!voltando) e.espectadores.push(id);
+    if (!voltando) {
+      // Sala sem espectadores: quem chega vai direto para a fila.
+      if (!e.config.permiteEspectadores && e.fila.length < this.vagasFila) e.fila.push(id);
+      else e.espectadores.push(id);
+    }
+    this.chamarProximo();
     this.publicar();
     t.enviar({ tipo: MSG.ESTADO_COMPLETO, estado: this.publicado });
     if (id !== this.meuId) this.avisar(`${e.participantes[id].nome} entrou na sala`);
@@ -245,6 +343,141 @@ export class HostSala {
   /* ================================================================ partida */
 
   partidaEmAndamento() { return Boolean(this.motor && !this.motor.resultado); }
+
+  /* ================================================================ fila e mesa */
+
+  assentoLivre() {
+    const { mesa } = this.estado;
+    return !mesa.brancas ? "brancas" : !mesa.pretas ? "pretas" : null;
+  }
+
+  /** Coloca id no assento (tirando-o da fila e dos espectadores). */
+  sentar(id, cor) {
+    const e = this.estado;
+    e.mesa[cor] = id;
+    e.fila = e.fila.filter((x) => x !== id);
+    e.espectadores = e.espectadores.filter((x) => x !== id);
+    this.sentadoEm.set(id, ++this.seqSentar);
+    this.avisar(`${nomeDe(e, id)} sentou de ${NOME_COR[cor]}`, "sucesso");
+  }
+
+  paraEspectadores(id) {
+    const e = this.estado;
+    e.fila = e.fila.filter((x) => x !== id);
+    if (!e.espectadores.includes(id) && e.participantes[id]) e.espectadores.push(id);
+  }
+
+  /**
+   * Se há assento vago e gente na fila, chama o 1º da fila ("Sua vez! Sentar?").
+   * Não chama durante a pausa de fim de partida: quem decide quem sai é o giro.
+   */
+  chamarProximo() {
+    const e = this.estado;
+    if (e.chamada || this.rotacaoPendente || this.encerrada) return;
+    // Partida acabou mas o fim ainda não foi processado (ex.: abandono): o giro decide primeiro.
+    if (this.motor?.resultado && this.fimTratadoDe !== this.motor) return;
+    const cor = this.assentoLivre();
+    if (!cor) return;
+    e.fila = e.fila.filter((x) => this.conexoes.has(x)); // quem caiu não é chamado
+    const id = e.fila[0];
+    if (!id) return;
+    const prazoMs = CONFIG.TEMPO_ACEITAR_ASSENTO * 1000;
+    this.prazoChamada = Date.now() + prazoMs;
+    e.chamada = { id, cor, n: ++this.seqChamada, prazoMs, restanteMs: prazoMs };
+    clearTimeout(this.chamadaTimer);
+    this.chamadaTimer = setTimeout(() => {
+      if (e.chamada?.id !== id) return;
+      this.recusarChamada(id, "tempo");
+      this.publicar();
+    }, prazoMs);
+    this.enviar(id, { tipo: MSG.CHAMADA, prazoMs, cor });
+  }
+
+  cancelarChamada() {
+    clearTimeout(this.chamadaTimer);
+    this.chamadaTimer = null;
+    this.estado.chamada = null;
+  }
+
+  aceitarChamada(id) {
+    const e = this.estado;
+    const pedida = e.chamada?.cor;
+    this.cancelarChamada();
+    const cor = pedida && !e.mesa[pedida] ? pedida : this.assentoLivre();
+    if (!cor) return; // alguém ocupou antes (não deveria acontecer): continua na fila
+    this.sentar(id, cor);
+    this.chamarProximo();          // ainda sobrou assento? chama o seguinte
+    this.talvezIniciarPartida();
+  }
+
+  /** Recusou ou deixou o tempo acabar: sai da fila (vai assistir) e chama o próximo. */
+  recusarChamada(id, motivo) {
+    const e = this.estado;
+    this.cancelarChamada();
+    this.paraEspectadores(id);
+    this.avisar(motivo === "tempo" ? `${nomeDe(e, id)} não respondeu a tempo ⏳` : `${nomeDe(e, id)} passou a vez`, "alerta");
+    this.chamarProximo();
+  }
+
+  /** Fim de partida detectado (qualquer motivo): agenda o giro da mesa. */
+  agendarRotacao() {
+    const motor = this.motor;
+    this.rotacaoPendente = true;
+    clearTimeout(this.rotacaoTimer);
+    this.rotacaoTimer = setTimeout(() => {
+      this.rotacaoPendente = false;
+      if (this.motor !== motor || this.encerrada) return; // já começou outra (revanche)
+      this.girarMesa();
+      this.chamarProximo();
+      this.publicar();
+    }, CONFIG.ATRASO_ROTACAO_MS);
+  }
+
+  /** Aplica a regra de rotação (CONFIG.ROTACAO / config.rotacao da sala). */
+  girarMesa() {
+    const e = this.estado;
+    const m = this.mesaDaPartida;
+    const res = this.motor?.resultado;
+    if (!m || !res) return;
+    if (!e.fila.some((x) => this.conexoes.has(x))) return; // ninguém esperando: nada gira
+
+    let saem;
+    if (e.config.rotacao === "doisSaem") {
+      // Saem os dois; o vencedor entra na fila primeiro (volta antes).
+      saem = res.vencedor ? [m[res.vencedor], m[corOposta(res.vencedor)]] : [m.brancas, m.pretas];
+    } else if (res.vencedor) {
+      saem = [m[corOposta(res.vencedor)]]; // vencedor fica
+    } else {
+      // Empate no "vencedor fica": sai quem está sentado há mais tempo.
+      const ordem = [m.brancas, m.pretas].sort((a, b) => (this.sentadoEm.get(a) ?? 0) - (this.sentadoEm.get(b) ?? 0));
+      saem = [ordem[0]];
+    }
+    // Só quem ainda está na mesa (quem abandonou já saiu).
+    saem = saem.filter((id) => id && corDe(e, id));
+    for (const id of saem) {
+      e.mesa[corDe(e, id)] = null;
+      this.sentadoEm.delete(id);
+      if (e.fila.length < this.vagasFila && this.conexoes.has(id)) {
+        e.espectadores = e.espectadores.filter((x) => x !== id);
+        e.fila.push(id);
+        this.avisar(`🔄 ${nomeDe(e, id)} saiu da mesa e foi para o fim da fila (#${e.fila.length})`, "info");
+      } else {
+        this.paraEspectadores(id);
+        this.avisar(`🔄 ${nomeDe(e, id)} saiu da mesa`, "info");
+      }
+    }
+    // Cores alternam: quem fica troca de lado.
+    for (const cor of ["brancas", "pretas"]) {
+      const id = e.mesa[cor];
+      if (id && !e.mesa[corOposta(cor)]) {
+        e.mesa[cor] = null;
+        e.mesa[corOposta(cor)] = id;
+        break;
+      }
+    }
+    e.revanche = [];
+    e.propostaEmpate = null;
+  }
 
   /** Começa quando os dois assentos estão ocupados e não há partida (ou a última acabou e a mesa mudou). */
   talvezIniciarPartida() {
@@ -288,12 +521,19 @@ export class HostSala {
   montarEstado() {
     const e = this.estado;
     e.partida = this.snapshotPartida();
+    if (e.chamada) e.chamada.restanteMs = Math.max(0, this.prazoChamada - Date.now());
     e.ordemSucessao = calcularSucessao(e);
     return JSON.parse(JSON.stringify(e));
   }
 
   /** Incrementa a versão e manda só o que mudou. */
   publicar() {
+    // Qualquer caminho que termine a partida (mate, tempo, desistência, abandono,
+    // empate...) passa por aqui: é o ponto único para agendar o giro da mesa.
+    if (this.motor?.resultado && this.fimTratadoDe !== this.motor) {
+      this.fimTratadoDe = this.motor;
+      this.agendarRotacao();
+    }
     const anterior = this.publicado;
     const novo = this.montarEstado();
     const campos = diffCampos(anterior, novo);
@@ -303,6 +543,33 @@ export class HostSala {
     this.publicado = novo;
     if (anterior) this.transmitir({ tipo: MSG.ESTADO_DELTA, versao: novo.versao, base: anterior.versao, campos });
     this.atualizarLobby(false);
+    this.vigiarPendencia();
+  }
+
+  /**
+   * Xadrez RPG: se quem precisa responder (confronto / ação na batalha) some ou
+   * enrola, o host decide por ele depois do prazo — a partida nunca trava.
+   * O prazo ganha uns segundos extras porque as telas ainda estão animando.
+   */
+  vigiarPendencia() {
+    const m = this.motor;
+    const p = m && !m.resultado ? m.pendencia : null;
+    const chave = p ? `${m.lances.length}|${p.tipo}|${p.tipo === "batalha" ? `${p.batalha.id}:${p.batalha.log.length}` : p.de + p.para}` : null;
+    if (chave === this.chavePendencia) return;
+    this.chavePendencia = chave;
+    clearTimeout(this.pendenciaTimer);
+    if (!p) return;
+    const seg = p.tipo === "batalha" ? CONFIG.RPG_TEMPO_ACAO : CONFIG.RPG_TEMPO_DECISAO;
+    const folga = p.tipo === "batalha" ? (p.batalha.log.length ? 4000 : 6000) : 1000;
+    this.pendenciaTimer = setTimeout(() => {
+      const atual = this.motor === m && !m.resultado ? m.pendencia : null;
+      if (!atual) return;
+      const resp = atual.tipo === "confronto" ? { confrontar: false } : m.regras.respostaBot(m.estado, atual.cor);
+      if (m.responder(resp, atual.cor, Date.now()).ok) {
+        this.avisar(`⏱ ${nomeDe(this.estado, this.estado.mesa[atual.cor])} demorou: jogada automática`, "alerta");
+        this.publicar();
+      }
+    }, seg * 1000 + folga);
   }
 
   resumo() {
@@ -341,6 +608,9 @@ export class HostSala {
   async encerrar() {
     this.encerrada = true;
     this.timers.forEach(clearInterval);
+    clearTimeout(this.chamadaTimer);
+    clearTimeout(this.rotacaoTimer);
+    clearTimeout(this.pendenciaTimer);
     this.transmitir({ tipo: MSG.AVISO, texto: "O host encerrou a sala", nivel: "alerta" });
     await new Promise((r) => setTimeout(r, 150));
     for (const t of this.conexoes.values()) t.fechar();

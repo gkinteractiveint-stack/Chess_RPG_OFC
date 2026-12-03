@@ -7,8 +7,13 @@
  *   partida,           null | MotorPartida.serializar() = { regras, tempo, tabuleiro (serializado
  *                      pela variante), lances (histórico), relogio, resultado }
  *   mesa:        { brancas: id|null, pretas: id|null }
- *   fila:        [ids em ordem]            (usada a partir da Etapa 3)
- *   espectadores:[ids]
+ *   fila:        [ids em ordem]            quem espera para jogar (máx. config.vagasFila)
+ *   chamada:     null | { id, cor, n, prazoMs, restanteMs }
+ *                o 1º da fila foi chamado para o assento "cor" e tem restanteMs para
+ *                aceitar ("Sua vez! Sentar?"). n identifica a chamada (para não
+ *                reabrir o aviso). restanteMs é ancorado no relógio local, como o relógio.
+ *   espectadores:[ids]                     quem só assiste (mesa, fila e espectadores
+ *                                          são papéis exclusivos: cada id está em um só)
  *   participantes: { id: { nome, conectado } }
  *   hostId,
  *   ordemSucessao: [ids]  mesa → fila → espectadores (migração de host, Etapa 4)
@@ -29,6 +34,7 @@ export function criarEstadoSala({ salaId, config, hostId }) {
     partida: null,
     mesa: { brancas: null, pretas: null },
     fila: [],
+    chamada: null,
     espectadores: [],
     participantes: {},
     hostId,
@@ -62,10 +68,26 @@ export function diffCampos(antigo, novo) {
   return campos;
 }
 
-/** Ao receber estado da rede: ancora o relógio no horário LOCAL. */
-export function ancorarRelogio(estado, agoraLocal = Date.now()) {
-  if (estado?.partida?.relogio) estado.partida.relogio.marco = agoraLocal;
+/**
+ * Ao receber estado da rede: ancora os "tempos restantes" no horário LOCAL.
+ * Só ancora os campos que acabaram de chegar (campos = null → estado completo):
+ * reancorar um relógio que NÃO foi reenviado o faria "voltar no tempo".
+ */
+export function ancorarRelogio(estado, campos = null, agoraLocal = Date.now()) {
+  if ((!campos || "partida" in campos) && estado?.partida?.relogio) estado.partida.relogio.marco = agoraLocal;
+  if ((!campos || "chamada" in campos) && estado?.chamada) estado.chamada.marco = agoraLocal;
   return estado;
+}
+
+/** Milissegundos que ainda restam para o chamado responder (no relógio local). */
+export function restanteChamada(chamada, agoraLocal = Date.now()) {
+  if (!chamada) return 0;
+  return Math.max(0, chamada.restanteMs - (agoraLocal - (chamada.marco ?? agoraLocal)));
+}
+
+/** Posição (1, 2, 3…) do id na fila, ou 0 se não estiver nela. */
+export function posicaoNaFila(e, id) {
+  return (e?.fila?.indexOf(id) ?? -1) + 1;
 }
 
 export function nomeDe(e, id) {

@@ -4,6 +4,7 @@
  */
 import { validarRegras } from "./interface.js";
 import { Classico } from "./classico.js";
+import { RPG } from "./rpg.js";
 
 const VARIANTES = new Map();
 
@@ -23,4 +24,5 @@ export function listarVariantes() {
 }
 
 // Variantes disponíveis. Para adicionar a sua: import + registrarVariante(SuaVariante).
+registrarVariante(RPG);      // padrão: xadrez com batalhas por turno
 registrarVariante(Classico);

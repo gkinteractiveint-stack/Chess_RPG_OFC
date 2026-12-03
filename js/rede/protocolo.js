@@ -15,12 +15,17 @@
  *  desistir         {}
  *  proporEmpate     {}
  *  responderEmpate  { aceito: bool }
- *  revanche         {}                           (Etapa 2) pede nova partida, cores invertidas
+ *  revanche         {}                           pede nova partida, cores invertidas
+ *                                                (só quando ninguém espera na fila)
  *  chat             { texto }                    opcional
- *  entrarFila       {}                           (Etapa 3)
- *  sairFila         {}                           (Etapa 3)
- *  aceitarAssento   { aceito: bool }             (Etapa 3) resposta à "chamada"
+ *  entrarFila       {}                           entra no fim da fila (ou senta direto se
+ *                                                houver assento livre e fila vazia)
+ *  sairFila         {}                           sai da fila e volta a assistir
+ *  aceitarAssento   { aceito: bool }             resposta à "chamada"
  *  heartbeat        { t }                        (Etapa 4) resposta ao heartbeat do host
+ *  responder        { resposta }                 Xadrez RPG: decisão de confronto
+ *                                                ({confrontar}) ou ação na batalha
+ *                                                ({tipo, alvo?}); o host valida no motor
  *
  * ─── host → participante(s) ────────────────────────────────────────────
  *  estadoCompleto   { estado }                   estado inteiro da sala (ver estadoSala.js)
@@ -31,7 +36,8 @@
  *  aviso            { texto, nivel }             vira toast ("Fulano entrou", ...)
  *  chat             { de, nome, texto }
  *  recusado         { motivo }                   sala cheia etc.; o host fecha a conexão
- *  chamada          { prazoMs }                  (Etapa 3) "Sua vez! Sentar?"
+ *  chamada          { prazoMs, cor }             "Sua vez! Sentar?" (o estado também traz
+ *                                                o campo chamada, que é o que vale)
  *  heartbeat        { t }                        (Etapa 4)
  *  novoHost         { hostId, hostPeerId }       (Etapa 4)
  */
@@ -60,6 +66,7 @@ export const MSG = Object.freeze({
   ACEITAR_ASSENTO: "aceitarAssento",
   HEARTBEAT: "heartbeat",
   NOVO_HOST: "novoHost",
+  RESPONDER: "responder",
 });
 
 /** Limpa textos vindos da rede (nomes, chat): nunca confie no outro lado. */

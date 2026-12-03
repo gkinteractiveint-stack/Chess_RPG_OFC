@@ -46,7 +46,7 @@
       <div class="inicio">
         <div class="heroi">
           <h1 class="heroi-titulo">Jogue xadrez<br /><span>com quem quiser.</span></h1>
-          <p class="heroi-sub">Salas com fila, espectadores e partidas em tempo real — sem cadastro, sem instalar nada.</p>
+          <p class="heroi-sub">⚔ <strong>Xadrez RPG:</strong> cada peça tem vida, ataque e um poder — capturas viram batalhas por turno. Online com fila e espectadores, sem cadastro.</p>
           <label class="apelido">
             <span>Seu apelido</span>
             <input id="apelido" maxlength="20" autocomplete="nickname" placeholder="Ex.: Rainha do Xeque" />
@@ -122,34 +122,53 @@
         </div>
 
         <aside class="lateral">
-          <div class="status" id="status">Vez das brancas</div>
+          <!-- Faixa de status. No celular ganha o botão ⏸ que abre o menu de pausa. -->
+          <div class="faixa-status">
+            <div class="status" id="status">Vez das brancas</div>
+            <button class="botao-pausa" id="btn-pausa" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu-pausa"><i></i><i></i></button>
+          </div>
 
-          <!-- Só no modo online: código, mesa e espectadores -->
-          <div class="painel painel-sala so-online">
-            <div class="sala-topo">
-              <div class="sala-titulo"><small>Sala</small><strong id="sala-nome"></strong></div>
-              <button class="codigo-sala" id="btn-copiar-codigo" title="Copiar link de convite"><span id="sala-codigo">------</span> 📋</button>
+          <!-- No computador é só a continuação da lateral (display: contents).
+               No celular vira o "menu de pausa" em tela cheia, para não poluir a tela do jogo. -->
+          <div class="menu-pausa" id="menu-pausa">
+            <div class="pausa-cabeca">
+              <div class="pausa-icone" aria-hidden="true"><i></i><i></i></div>
+              <h2 class="pausa-titulo" id="pausa-titulo">Pausa</h2>
+              <p class="pausa-sub" id="pausa-sub"></p>
+              <button class="botao primario pausa-continuar" id="btn-continuar">▶ Continuar</button>
             </div>
-            <h3>Mesa</h3>
-            <ul class="lista-pessoas" id="sala-mesa"></ul>
-            <h3>Espectadores <span id="sala-qtd-espectadores"></span></h3>
-            <ul class="lista-pessoas" id="sala-espectadores"></ul>
-          </div>
 
-          <div class="painel painel-historico">
-            <h3>Lances</h3>
-            <ol class="historico" id="historico"></ol>
-          </div>
+            <!-- Só no modo online: código, mesa e espectadores -->
+            <div class="painel painel-sala so-online">
+              <div class="sala-topo">
+                <div class="sala-titulo"><small>Sala</small><strong id="sala-nome"></strong></div>
+                <button class="codigo-sala" id="btn-copiar-codigo" title="Copiar link de convite"><span id="sala-codigo">------</span> 📋</button>
+              </div>
+              <h3>Mesa</h3>
+              <ul class="lista-pessoas" id="sala-mesa"></ul>
+              <h3>Fila <span id="sala-qtd-fila"></span></h3>
+              <ol class="lista-pessoas lista-fila" id="sala-fila"></ol>
+              <button class="botao mini secundario botao-fila" id="btn-fila" hidden></button>
+              <h3>Espectadores <span id="sala-qtd-espectadores"></span></h3>
+              <ul class="lista-pessoas" id="sala-espectadores"></ul>
+            </div>
 
-          <div class="acoes">
-            <button class="botao acao" id="btn-empate" title="Propor empate"><span>½</span> Empate</button>
-            <button class="botao acao perigo-suave" id="btn-desistir" title="Desistir"><span>🏳</span> Desistir</button>
-            <button class="botao acao" id="btn-girar" title="Girar tabuleiro"><span>⟲</span> Girar</button>
-            <button class="botao acao so-local" id="btn-nova" title="Nova partida"><span>↻</span> Nova</button>
-            <button class="botao acao so-local" id="btn-desfazer" title="Desfazer lance" hidden><span>↶</span> Desfazer</button>
-            <button class="botao acao so-online primario" id="btn-revanche" title="Pedir revanche" hidden><span>⚔</span> Revanche</button>
-            <button class="botao acao so-online" id="btn-levantar" title="Sair da mesa e assistir" hidden><span>🪑</span> Levantar</button>
-            <button class="botao acao acao-larga secundario" id="btn-sair"><span>←</span> <b id="btn-sair-texto">Voltar ao início</b></button>
+            <div class="painel painel-historico">
+              <h3>Lances</h3>
+              <ol class="historico" id="historico"></ol>
+            </div>
+
+            <div class="acoes">
+              <button class="botao acao" id="btn-empate" title="Propor empate"><span>½</span> Empate</button>
+              <button class="botao acao perigo-suave" id="btn-desistir" title="Desistir"><span>🏳</span> Desistir</button>
+              <button class="botao acao" id="btn-girar" title="Girar tabuleiro"><span>⟲</span> Girar</button>
+              <button class="botao acao" id="btn-regras" title="Regras do Xadrez RPG"><span>📜</span> Regras</button>
+              <button class="botao acao so-local" id="btn-nova" title="Nova partida"><span>↻</span> Nova</button>
+              <button class="botao acao so-local" id="btn-desfazer" title="Desfazer lance" hidden><span>↶</span> Desfazer</button>
+              <button class="botao acao so-online primario" id="btn-revanche" title="Pedir revanche" hidden><span>⚔</span> Revanche</button>
+              <button class="botao acao so-online" id="btn-levantar" title="Sair da mesa e assistir" hidden><span>🪑</span> Levantar</button>
+              <button class="botao acao acao-larga secundario" id="btn-sair"><span>←</span> <b id="btn-sair-texto">Voltar ao início</b></button>
+            </div>
           </div>
         </aside>
       </div>
