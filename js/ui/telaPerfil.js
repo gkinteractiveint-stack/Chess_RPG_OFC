@@ -130,7 +130,7 @@ class PainelPerfil {
         <span class="hist-marca">${h.resultado === "vitoria" ? "V" : h.resultado === "derrota" ? "D" : "E"}</span>
         <span class="hist-info"><b>${h.modo === "bot" ? `Bot ${NOME_NIVEL[h.nivel] || ""}` : `Online${h.adversario ? ` × ${esc(h.adversario)}` : ""}`}</b>
           <small>${esc(h.motivo || "")} · ${new Date(h.data).toLocaleDateString("pt-BR")}</small></span>
-        <span class="hist-moedas">+${h.moedas} 🪙</span>
+        <span class="hist-moedas">${h.moedas < 0 ? "−" + Math.abs(h.moedas) : "+" + h.moedas} 🪙</span>
       </li>`).join("") : `<li class="hist-vazio">Nenhuma partida ainda. Jogue contra o bot ou online para começar sua história!</li>`;
 
     this.corpo.innerHTML = `
@@ -362,13 +362,14 @@ function vitrine(i) {
 /** Bloco da janela de fim de partida. r = retorno de registrarPartida (ou null). */
 export function htmlRecompensa(r, aviso = "") {
   if (!r) return aviso ? `<p class="recompensa-aviso">${aviso}</p>` : "";
-  if (!r.total) return `<p class="recompensa-aviso">Partida curta demais para valer moedas (mínimo de 10 lances).</p>`;
-  const linhas = r.linhas.map((l, i) => `<li style="--i:${i}"><span>${esc(l.texto)}</span><b>+${l.valor}</b></li>`).join("");
+  const avisoR = r.aviso ? `<p class="recompensa-aviso">${esc(r.aviso)}</p>` : "";
+  if (!r.total && !r.linhas.length) return avisoR || `<p class="recompensa-aviso">Partida curta demais para valer moedas (mínimo de 10 lances).</p>`;
+  const linhas = r.linhas.map((l, i) => `<li style="--i:${i}" class="${l.perda ? "perda" : ""}"><span>${esc(l.texto)}</span><b>${l.perda ? "−" : "+"}${l.valor}</b></li>`).join("");
   return `<div class="recompensa">
       <div class="recompensa-total">🪙 <b data-total="${r.total}">+0</b></div>
       ${linhas ? `<ul class="recompensa-linhas">${linhas}</ul>` : ""}
       <small class="recompensa-saldo">Saldo: ${fmt(r.saldo)} moedas</small>
-    </div>`;
+    </div>${avisoR}`;
 }
 
 /** Conta o total de 0 até o valor e manda moedas voando para a carteira do topo. */

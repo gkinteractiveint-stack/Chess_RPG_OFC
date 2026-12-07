@@ -47,6 +47,8 @@ function novoPerfil(boasVindas = true) {
     ultimaVitoriaDia: "",
     historico: [], // { data, modo, nivel?, resultado, adversario, motivo, moedas }
     chaves: [],    // partidas online já pagas (não paga duas vezes a mesma)
+    apostas: {},   // fichas no pote de uma partida online com aposta: chave → valor
+    vitoriasDia: { dia: "", adv: {} }, // vitórias online PAGAS hoje contra cada adversário (anti-farm)
   };
 }
 
@@ -70,8 +72,26 @@ export function normalizarPerfil(bruto) {
     possui: [...new Set([...p.possui, ...lista(bruto.possui)])],
     historico: lista(bruto.historico),
     chaves: lista(bruto.chaves),
+    apostas: apostasValidas(bruto.apostas),
+    vitoriasDia: vitoriasDiaValidas(bruto.vitoriasDia),
     foto: fotoValida(bruto.foto) ? bruto.foto : "",
   };
+}
+
+function vitoriasDiaValidas(x) {
+  const r = { dia: typeof x?.dia === "string" ? x.dia : "", adv: {} };
+  if (x?.adv && typeof x.adv === "object") {
+    for (const [k, v] of Object.entries(x.adv)) if (Number.isFinite(v) && v > 0) r.adv[k] = Math.floor(v);
+  }
+  return r;
+}
+
+function apostasValidas(a) {
+  const r = {};
+  if (a && typeof a === "object") {
+    for (const [k, v] of Object.entries(a)) if (typeof k === "string" && Number.isFinite(v) && v > 0) r[k] = Math.floor(v);
+  }
+  return r;
 }
 
 /** Só aceita imagem em base64 (vai direto num src): nada de texto solto. */
@@ -157,8 +177,23 @@ export function mesclarPerfis(contaBruta, visitanteBruto) {
     ultimaVitoriaDia: g.ultimaVitoriaDia === hoje() ? hoje() : a.ultimaVitoriaDia,
     historico: [...a.historico, ...g.historico].sort((x, y) => y.data - x.data).slice(0, MAX_HISTORICO),
     chaves: [...new Set([...a.chaves, ...g.chaves])].slice(-30),
+    // limite diário: junta as contagens de hoje dos dois lados (fica com o maior)
+    vitoriasDia: juntarVitoriasDia(a.vitoriasDia, g.vitoriasDia),
   };
 }
+
+function juntarVitoriasDia(a, g) {
+  const d = hoje();
+  const r = { dia: d, adv: {} };
+  for (const x of [a, g]) {
+    if (x?.dia !== d) continue;
+    for (const [k, v] of Object.entries(x.adv)) r.adv[k] = Math.max(r.adv[k] || 0, v);
+  }
+  return r;
+}
+
+/** Saldo atual (sem copiar o perfil inteiro). */
+export function moedasAtuais() { return perfil.moedas; }
 
 /** Cópia profunda: a interface nunca mexe no original. */
 export function obterPerfil() { return structuredClone(perfil); }
@@ -249,6 +284,74 @@ export function contarBatalhas(historico, minhaCor) {
 const hoje = () => new Date().toLocaleDateString("pt-BR");
 
 /**
+ * Partida online curta demais para valer (desistiu, saiu ou perdeu no tempo antes
+ * de LANCES_MINIMOS lances, contando os dois lados). "cancelada" já devolve sozinha.
+ * Sem o número de lances (versões antigas) vale como antes.
+ */
+export function partidaCurta(lances, tipoFim) {
+  return Number.isFinite(lances) && lances < RECOMPENSAS.LANCES_MINIMOS && tipoFim !== "cancelada";
+}
+
+/* ------------------------------------------------------------------ apostas */
+
+/**
+ * Aposta online: quando a partida começa, as fichas de cada jogador saem da
+ * carteira e vão para o "pote" (ficam guardadas em perfil.apostas[chave]).
+ * Assim, fechar o app ou cair no meio da partida não salva ninguém de perder.
+ * No fim, resolverAposta() paga: vitória = o pote inteiro (as suas fichas +
+ * as do adversário), empate (inclusive afogamento) = suas fichas de volta,
+ * derrota = nada.
+ * @returns {number} quanto foi para o pote (0 se esta aposta já foi feita/paga)
+ */
+export function reservarAposta(chave, valor) {
+  valor = Math.floor(Number(valor) || 0);
+  if (!chave || valor <= 0 || perfil.apostas[chave] != null || perfil.chaves.includes(chave)) return 0;
+  const v = Math.min(valor, perfil.moedas);
+  if (v <= 0) return 0;
+  // Uma partida por vez: uma aposta antiga ainda aberta é de uma partida abandonada (perdida).
+  perfil.apostas = { [chave]: v };
+  perfil.moedas -= v;
+  salvar();
+  return v;
+}
+
+/** Esta aposta já foi reservada ou paga? */
+export function apostaFeita(chave) {
+  return perfil.apostas[chave] != null || perfil.chaves.includes(chave);
+}
+
+/** Linha da recompensa para o resultado de uma aposta (sem salvar). */
+function linhaAposta(chave, resultado, tipoFim, lances) {
+  const v = perfil.apostas[chave];
+  if (v == null) return null;
+  delete perfil.apostas[chave];
+  perfil.chaves = [...perfil.chaves, chave].slice(-30);
+  // Defesa: entrou e desistiu/saiu logo (ou conta "laranja" entregando fichas)
+  // → ninguém leva o pote, cada um recebe as suas de volta.
+  if (partidaCurta(lances, tipoFim)) return { texto: `🎰 Aposta devolvida (partida curta: menos de ${RECOMPENSAS.LANCES_MINIMOS} lances)`, valor: v, apostado: v };
+  if (resultado === "vitoria") return { texto: `🎰 Aposta ganha: pote de ${v * 2} fichas`, valor: v * 2, apostado: v };
+  if (resultado === "empate") {
+    const motivo = tipoFim === "afogamento" ? "afogamento" : tipoFim === "cancelada" ? "partida cancelada" : "empate";
+    return { texto: `🎰 Aposta devolvida (${motivo})`, valor: v, apostado: v };
+  }
+  return { texto: `🎰 Aposta perdida`, valor: v, apostado: v, perda: true };
+}
+
+/**
+ * Resolve só a aposta (quando a partida não entra no perfil, ex.: acabou antes
+ * de eu ver um lance). Mesmo formato de registrarPartida, ou null se não havia aposta.
+ */
+export function resolverAposta(chave, resultado, tipoFim, lances) {
+  const l = linhaAposta(chave, resultado, tipoFim, lances);
+  if (!l) return null;
+  const total = l.perda ? 0 : l.valor;
+  perfil.moedas += total;
+  perfil.moedasGanhas += Math.max(0, total - l.apostado);
+  salvar();
+  return { total, linhas: [l], saldo: perfil.moedas };
+}
+
+/**
  * Registra o fim de uma partida que vale para o perfil (contra o bot ou online).
  * @param {object} o
  * @param {"bot"|"online"} o.modo
@@ -260,11 +363,12 @@ const hoje = () => new Date().toLocaleDateString("pt-BR");
  * @param {number} o.lances         quantos lances a partida teve
  * @param {{v:number,d:number}} [o.batalhas]
  * @param {string} [o.chave]        identificador único (online): não paga duas vezes
+ * @param {string} [o.aposta]       chave da aposta desta partida (online com aposta)
  * @returns {{total:number, linhas:{texto:string, valor:number}[], saldo:number}|null}
  */
 export function registrarPartida(o) {
   if (o.chave) {
-    if (perfil.chaves.includes(o.chave)) return null;
+    if (perfil.chaves.includes(o.chave)) return o.aposta ? resolverAposta(o.aposta, o.resultado, o.tipoFim, o.lances) : null;
     perfil.chaves = [...perfil.chaves, o.chave].slice(-30);
   }
   const R = RECOMPENSAS, s = perfil.stats;
@@ -272,6 +376,16 @@ export function registrarPartida(o) {
   const vitoria = o.resultado === "vitoria", empate = o.resultado === "empate";
   const base = o.modo === "bot" ? (R.BOT[o.nivel] ?? R.BOT.medio) : R.ONLINE_VITORIA;
   const valeu = o.lances >= R.LANCES_MINIMOS || vitoria;
+  // Defesa: online curta demais (entrou e desistiu/saiu) não vale nada — nem pote.
+  if (o.modo === "online" && partidaCurta(o.lances, o.tipoFim)) return registrarAnulada(o);
+  // Defesa: vitórias online que pagam moedas contra o MESMO adversário, por dia.
+  let limitado = false;
+  if (vitoria && o.modo === "online" && o.adversarioId) {
+    if (perfil.vitoriasDia.dia !== hoje()) perfil.vitoriasDia = { dia: hoje(), adv: {} };
+    const n = perfil.vitoriasDia.adv[o.adversarioId] || 0;
+    if (n >= R.VITORIAS_MESMO_ADV_DIA) limitado = true;
+    else perfil.vitoriasDia.adv[o.adversarioId] = n + 1;
+  }
 
   // --- estatísticas
   s.partidas++;
@@ -292,26 +406,49 @@ export function registrarPartida(o) {
 
   // --- moedas
   const rotulo = o.modo === "bot" ? `contra o bot (${o.nomeNivel || o.nivel})` : "online";
-  if (vitoria) linhas.push({ texto: `Vitória ${rotulo}`, valor: base });
+  if (limitado) { /* já ganhou demais deste adversário hoje: só a aposta conta */ }
+  else if (vitoria) linhas.push({ texto: `Vitória ${rotulo}`, valor: base });
   else if (empate && valeu) linhas.push({ texto: `Empate ${rotulo}`, valor: Math.round(base * R.EMPATE_FRACAO) });
   else if (valeu) linhas.push({ texto: "Participação", valor: R.DERROTA });
-  if (bat.v && valeu) linhas.push({ texto: `Batalhas vencidas × ${bat.v}`, valor: bat.v * R.BATALHA_VENCIDA });
-  if (derrubouRei) linhas.push({ texto: "Rei derrubado em batalha", valor: R.REI_DERRUBADO });
-  if (vitoria && perfil.ultimaVitoriaDia !== hoje()) {
+  if (bat.v && valeu && !limitado) linhas.push({ texto: `Batalhas vencidas × ${bat.v}`, valor: bat.v * R.BATALHA_VENCIDA });
+  if (derrubouRei && !limitado) linhas.push({ texto: "Rei derrubado em batalha", valor: R.REI_DERRUBADO });
+  if (vitoria && !limitado && perfil.ultimaVitoriaDia !== hoje()) {
     perfil.ultimaVitoriaDia = hoje();
     linhas.push({ texto: "Primeira vitória do dia", valor: R.PRIMEIRA_VITORIA_DIA });
   }
-  if (vitoria && s.seqAtual >= 3) linhas.push({ texto: `Sequência de ${s.seqAtual} vitórias`, valor: R.SEQUENCIA });
+  if (vitoria && !limitado && s.seqAtual >= 3) linhas.push({ texto: `Sequência de ${s.seqAtual} vitórias`, valor: R.SEQUENCIA });
 
-  const total = linhas.reduce((a, l) => a + l.valor, 0);
+  // aposta (independe do mínimo de lances: as fichas já estavam no pote)
+  const aposta = o.aposta ? linhaAposta(o.aposta, o.resultado, o.tipoFim, o.lances) : null;
+  if (aposta) linhas.push(aposta);
+
+  const total = linhas.reduce((a, l) => a + (l.perda ? 0 : l.valor), 0);
   perfil.moedas += total;
-  perfil.moedasGanhas += total;
+  perfil.moedasGanhas += Math.max(0, total - (aposta?.apostado || 0));
   perfil.historico = [{
     data: Date.now(), modo: o.modo, nivel: o.nivel, resultado: o.resultado,
-    adversario: o.adversario || "", motivo: o.motivo || "", moedas: total,
+    adversario: o.adversario || "", motivo: o.motivo || "",
+    moedas: total - (aposta?.apostado || 0), // saldo líquido da partida (a aposta saiu da carteira no início)
   }, ...perfil.historico].slice(0, MAX_HISTORICO);
   salvar();
-  return { total, linhas, saldo: perfil.moedas };
+  const aviso = limitado ? `Você já venceu ${R.VITORIAS_MESMO_ADV_DIA}× ${o.adversario || "este adversário"} hoje: vitórias contra a mesma pessoa voltam a pagar amanhã.` : "";
+  return { total, linhas, saldo: perfil.moedas, aviso };
+}
+
+/** Partida online curta demais: não conta nas estatísticas, não paga, devolve o pote. */
+function registrarAnulada(o) {
+  const aposta = o.aposta ? linhaAposta(o.aposta, o.resultado, o.tipoFim, o.lances) : null;
+  const total = aposta ? aposta.valor : 0;
+  perfil.moedas += total;
+  perfil.historico = [{
+    data: Date.now(), modo: o.modo, resultado: o.resultado,
+    adversario: o.adversario || "", motivo: `${o.motivo || ""} · anulada (curta)`, moedas: 0,
+  }, ...perfil.historico].slice(0, MAX_HISTORICO);
+  salvar();
+  return {
+    total, linhas: aposta ? [aposta] : [], saldo: perfil.moedas, anulada: true,
+    aviso: `Partida anulada: com menos de ${RECOMPENSAS.LANCES_MINIMOS} lances não vale vitória, derrota nem fichas.`,
+  };
 }
 
 /* ------------------------------------------------------------------ visual */

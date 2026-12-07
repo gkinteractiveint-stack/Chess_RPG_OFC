@@ -7,7 +7,7 @@
  *  • transforma cliques em INTENÇÕES (jogar, sentar, desistir...) e envia ao host;
  *  • mede a latência com ping/pong.
  *
- * Eventos: "estado"(campos|null), "rejeitada"(motivo), "aviso"(texto, nivel),
+ * Eventos: "estado"(campos|null), "rejeitada"(motivo), "aviso"(texto, nivel, grupo?),
  *          "chat"(msg), "latencia"(ms), "desconectado"(), "chamada"({prazoMs, cor})
  */
 import { CONFIG } from "../config.js";
@@ -15,10 +15,12 @@ import { MSG } from "../rede/protocolo.js";
 import { ancorarRelogio, corDe, posicaoNaFila } from "./estadoSala.js";
 
 export class ClienteSala {
-  constructor({ transporte, meuId, meuNome }) {
+  /** @param {{transporte, meuId:string, meuNome:string, saldo?:()=>number}} o  saldo: fichas na carteira (salas com aposta) */
+  constructor({ transporte, meuId, meuNome, saldo = null }) {
     this.t = transporte;
     this.meuId = meuId;
     this.meuNome = meuNome;
+    this.saldo = saldo;
     this.estado = null;
     this.latencia = null;
     this._ouvintes = {};
@@ -48,7 +50,7 @@ export class ClienteSala {
         if (!this.estado) rejeitar(new Error("Conexão fechada"));
         else this.emitir("desconectado");
       });
-      this.enviar({ tipo: MSG.HELLO, id: this.meuId, nome: this.meuNome });
+      this.enviar({ tipo: MSG.HELLO, id: this.meuId, nome: this.meuNome, moedas: this.saldo?.() ?? 0 });
       this.pinger = setInterval(() => this.enviar({ tipo: MSG.PING, t: Date.now() }), CONFIG.PING_MS);
       this.enviar({ tipo: MSG.PING, t: Date.now() });
     });
@@ -82,7 +84,7 @@ export class ClienteSala {
         this.latencia = Date.now() - m.t;
         this.emitir("latencia", this.latencia);
         break;
-      case MSG.AVISO: this.emitir("aviso", m.texto, m.nivel); break;
+      case MSG.AVISO: this.emitir("aviso", m.texto, m.nivel, typeof m.grupo === "string" ? m.grupo : undefined); break;
       case MSG.CHAT: this.emitir("chat", m); break;
       case MSG.CHAMADA: this.emitir("chamada", m); break;
       case MSG.RECUSADO: this._recusado?.(m.motivo); this.emitir("aviso", m.motivo, "erro"); break;
@@ -103,6 +105,7 @@ export class ClienteSala {
   sairFila() { this.enviar({ tipo: MSG.SAIR_FILA }); }
   /** Xadrez RPG: decidir o confronto ou agir na batalha. */
   responder(resposta) { this.enviar({ tipo: MSG.RESPONDER, resposta }); }
+  enviarSaldo(moedas) { this.enviar({ tipo: MSG.SALDO, moedas }); }
   responderChamada(aceito) { this.enviar({ tipo: MSG.ACEITAR_ASSENTO, aceito: Boolean(aceito) }); }
 
   sair() {

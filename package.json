@@ -4,7 +4,18 @@
   "type": "module",
   "description": "Xadrez multiplayer P2P no navegador (estático, sem build).",
   "scripts": {
-    "teste": "node testes/regras.teste.js && node testes/sala.teste.js && node testes/fila.teste.js && node testes/rpg.teste.js && node testes/rpgOnline.teste.js && node testes/perfil.teste.js",
-    "servir": "npx --yes serve -l 5173 ."
+    "teste": "node testes/regras.teste.js && node testes/sala.teste.js && node testes/fila.teste.js && node testes/rpg.teste.js && node testes/rpgOnline.teste.js && node testes/perfil.teste.js && node testes/aposta.teste.js",
+    "servir": "npx --yes serve -l 5173 .",
+    "app:web": "node scripts/copiar-web.mjs",
+    "app:sync": "node scripts/copiar-web.mjs && npx cap sync android",
+    "app:apk": "node scripts/copiar-web.mjs && npx cap sync android && cd android && gradlew.bat assembleDebug",
+    "app:abrir": "npx cap open android"
+  },
+  "devDependencies": {
+    "@capacitor-firebase/authentication": "^8.7.0",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1"
   }
 }

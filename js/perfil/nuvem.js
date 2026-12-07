@@ -96,9 +96,7 @@ export async function entrarComGoogle() {
   mudar({ estado: "conectando" });
   try {
     await carregarFirebase();
-    const provedor = new fb.sdkAuth.GoogleAuthProvider();
-    provedor.setCustomParameters({ prompt: "select_account" });
-    const { user } = await fb.sdkAuth.signInWithPopup(fb.auth, provedor);
+    const user = loginNativo() ? await entrarGoogleNativo() : await entrarGooglePopup();
     marca.gravar(true);
     const juntou = await sincronizarConta(user);
     return { ok: true, juntou };
@@ -109,9 +107,41 @@ export async function entrarComGoogle() {
     if (cod === "auth/popup-blocked") return { erro: "O navegador bloqueou a janela do Google. Permita pop-ups para este site e tente de novo." };
     if (cod === "auth/unauthorized-domain") return { erro: "Este endereço ainda não foi autorizado no Firebase (Domínios autorizados)." };
     if (cod === "auth/network-request-failed" || !navigator.onLine) return { erro: "Sem internet. Tente de novo quando a conexão voltar." };
+    if (cod === "auth/nativo") return { erro: "O Android não conseguiu entrar com o Google. Confira se o app está cadastrado no Firebase (SHA-1) e tente de novo." };
     console.error("nuvem: erro ao entrar", e);
     return { erro: "Não deu para entrar agora. Tente de novo." };
   }
+}
+
+/**
+ * No app Android o Google não deixa logar dentro da WebView (popup bloqueado).
+ * Lá quem abre a escolha de conta é o Android (plugin @capacitor-firebase/authentication,
+ * com skipNativeAuth: só devolve o token) e o token entra no MESMO Firebase JS
+ * que o site usa: perfis, salas e regras continuam iguais nos dois.
+ */
+const loginNativo = () => (globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.Plugins?.FirebaseAuthentication : null);
+
+async function entrarGooglePopup() {
+  const provedor = new fb.sdkAuth.GoogleAuthProvider();
+  provedor.setCustomParameters({ prompt: "select_account" });
+  return (await fb.sdkAuth.signInWithPopup(fb.auth, provedor)).user;
+}
+
+async function entrarGoogleNativo() {
+  let r;
+  try {
+    r = await loginNativo().signInWithGoogle();
+  } catch (e) {
+    const msg = String(e?.message || e);
+    // o jogador fechou a janela de contas
+    if (/cancel/i.test(msg)) throw Object.assign(new Error(msg), { code: "auth/popup-closed-by-user" });
+    console.error("nuvem: login nativo", e);
+    throw Object.assign(new Error(msg), { code: "auth/nativo" });
+  }
+  const idToken = r?.credential?.idToken;
+  if (!idToken) throw Object.assign(new Error("sem idToken"), { code: "auth/nativo" });
+  const cred = fb.sdkAuth.GoogleAuthProvider.credential(idToken);
+  return (await fb.sdkAuth.signInWithCredential(fb.auth, cred)).user;
 }
 
 /**
@@ -180,6 +210,8 @@ export async function sairDaConta() {
   marca.gravar(false);
   try {
     await fb.sdkAuth.signOut(fb.auth);
+    // no app, esquece também a conta escolhida no Android (senão entra direto nela de novo)
+    await loginNativo()?.signOut().catch(() => {});
     // as salas online exigem algum login: volta ao anônimo
     fb.sdkAuth.signInAnonymously(fb.auth).catch(() => {});
   } catch (e) { console.warn("nuvem: sair", e); }

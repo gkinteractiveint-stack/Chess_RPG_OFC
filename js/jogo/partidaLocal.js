@@ -364,8 +364,9 @@ export class PartidaLocal {
     qtd = Math.min(qtd, n);
     this.motor.desfazer(qtd);
     this.fimMostrado = false;
-    this.recompensa = undefined; // moedas desta partida (pagas uma vez só, mesmo se desfizer)
-    this.recompensaMostrada = false;
+    // NÃO zera this.recompensa: o resultado desta partida já foi registrado e pago.
+    // Se zerasse, desfazer + terminar de novo pagaria outra vez (moedas infinitas).
+    // Só "Jogar de novo" (novaPartida) começa uma partida que vale moedas de novo.
     this.tabuleiro.limparFim();
     this.tabuleiro.bloquear(false);
     this.tabuleiro.render(this.motor.visao().pecas); // as peças deslizam de volta
@@ -408,7 +409,7 @@ export class PartidaLocal {
     }
     // (desfez e terminou de novo: as moedas já foram pagas na primeira vez)
     const blocoMoedas = !this.bot ? htmlRecompensa(null, "Partida local não vale moedas — jogue contra o bot ou online para ganhar 🪙")
-      : this.recompensaMostrada ? htmlRecompensa(null, "As moedas desta partida já foram recebidas ✔")
+      : this.recompensaMostrada ? htmlRecompensa(null, "Esta partida já foi registrada: depois de desfazer, o resultado não paga de novo ✔")
       : htmlRecompensa(this.recompensa);
     const botoes = [
       { texto: "Ver tabuleiro", valor: "ver", classe: "secundario" },

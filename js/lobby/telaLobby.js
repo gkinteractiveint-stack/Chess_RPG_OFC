@@ -12,6 +12,7 @@ import { listarVariantes } from "../regras/index.js";
 import { abrirModal } from "../ui/modal.js";
 import { toast } from "../ui/toast.js";
 import { tocar } from "../ui/som.js";
+import { moedasAtuais } from "../perfil/perfil.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -81,6 +82,8 @@ export class TelaLobby {
       // Com gente na fila, sentar direto seria furar a fila: só "Entrar na fila".
       const livre = (s.jogadores || 0) < 2 && fila === 0;
       const filaCheia = fila >= vagas;
+      const aposta = Number(s.aposta) || 0;
+      const semFichas = aposta > 0 && moedasAtuais() < aposta;
       return `
       <li class="sala ${anteriores.has(s.codigo) ? "" : "nova"}" data-sala="${esc(s.codigo)}">
         <div class="sala-info">
@@ -91,11 +94,13 @@ export class TelaLobby {
             <span class="estado-sala ${jogando ? "jogando" : "aguardando"}">${jogando ? "Jogando" : "Aguardando"}</span><span class="ponto">·</span>
             <span class="${filaCheia ? "fila-cheia" : ""}">Fila ${fila}/${vagas}</span><span class="ponto">·</span>
             <span>👁 ${s.espectadores || 0}</span>
+            ${aposta ? `<span class="ponto">·</span><span class="selo-aposta" title="Cada jogador aposta ${aposta} fichas; quem vencer leva ${aposta * 2}">🎰 ${aposta} 🪙</span>` : ""}
           </div>
           <div class="sala-sub">👑 ${esc(s.hostName)} · ${s.jogadores || 0}/2 na mesa · código <b>${esc(s.codigo)}</b></div>
         </div>
         <div class="sala-acoes">
-          ${livre ? `<button class="botao mini primario" data-acao="sentar" data-codigo="${esc(s.codigo)}">Sentar</button>`
+          ${semFichas ? `<button class="botao mini secundario" disabled title="Você tem ${moedasAtuais()} fichas">Precisa de 🪙 ${aposta}</button>`
+            : livre ? `<button class="botao mini primario" data-acao="sentar" data-codigo="${esc(s.codigo)}">Sentar</button>`
             : `<button class="botao mini ${filaCheia ? "secundario" : "primario"}" data-acao="fila" data-codigo="${esc(s.codigo)}" ${filaCheia ? "disabled" : ""}>${filaCheia ? "Fila cheia" : "🎫 Entrar na fila"}</button>`}
           ${s.permiteEspectadores ? `<button class="botao mini secundario" data-acao="assistir" data-codigo="${esc(s.codigo)}">👁 Assistir</button>` : ""}
         </div>
@@ -109,6 +114,10 @@ export class TelaLobby {
     const chipsTempo = CONFIG.CONTROLES_TEMPO.map((t) => `
       <label class="chip"><input type="radio" name="tempo" value="${t}" ${t === CONFIG.TEMPO_PADRAO ? "checked" : ""}/>
       <span>${t === "livre" ? "∞ Livre" : t}</span></label>`).join("");
+    const saldo = moedasAtuais();
+    const chipsAposta = CONFIG.APOSTAS.map((v) => `
+      <label class="chip"><input type="radio" name="aposta" value="${v}" ${v === 0 ? "checked" : ""} ${v > saldo ? "disabled" : ""}/>
+      <span>${v === 0 ? "Sem aposta" : `🪙 ${v}`}</span></label>`).join("");
     const opcoesVariante = listarVariantes().map((v) => `<option value="${esc(v.id)}">${esc(v.nome)}</option>`).join("");
     const cfg = await abrirModal({
       titulo: "Criar sala",
@@ -121,6 +130,9 @@ export class TelaLobby {
         </div>
         <p class="rotulo">Controle de tempo</p>
         <div class="chips">${chipsTempo}</div>
+        <p class="rotulo">🎰 Aposta de fichas <small>(cada jogador · você tem 🪙 ${saldo})</small></p>
+        <div class="chips">${chipsAposta}</div>
+        <p class="dica-aposta">Quem vencer leva as fichas dos dois. Empate e afogamento devolvem as fichas. Quem sair no meio perde a aposta. Partida com menos de 10 lances (desistiu ou saiu logo) é anulada: as fichas voltam para os dois.</p>
         <label class="interruptor"><input type="checkbox" id="cs-privada" /><i></i><span>Sala privada <small>(só entra quem tiver o código)</small></span></label>
         <label class="interruptor"><input type="checkbox" id="cs-espectadores" ${CONFIG.PERMITE_ESPECTADORES ? "checked" : ""}/><i></i><span>Permitir espectadores</span></label>`,
       aoAbrir: (r) => { r.querySelector("#cs-nome").value = `Sala ${apelido.match(/^[aeiouáéíóú]/i) ? "da" : "do"} ${apelido}`.slice(0, 30); },
@@ -136,6 +148,7 @@ export class TelaLobby {
             vagasFila: Math.max(1, Math.min(20, parseInt(r.querySelector("#cs-vagas").value, 10) || CONFIG.VAGAS_FILA)),
             permiteEspectadores: r.querySelector("#cs-espectadores").checked,
             rotacao: CONFIG.ROTACAO,
+            aposta: Math.min(moedasAtuais(), parseInt(r.querySelector("input[name=aposta]:checked")?.value, 10) || 0),
           }),
         },
       ],

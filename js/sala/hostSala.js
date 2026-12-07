@@ -56,7 +56,10 @@ export class HostSala {
     this.meuId = meuId;
     this.meuNome = meuNome;
     this.criadaEm = criadaEm || banco.agora();
+    // Aposta em fichas 🪙 (0 = sala sem aposta). Valor por jogador.
+    config.aposta = Math.max(0, Math.min(CONFIG.APOSTA_MAXIMA, Math.floor(Number(config.aposta) || 0)));
     this.estado = criarEstadoSala({ salaId, config, hostId: meuId });
+    this.seqAposta = 0;
     this.conexoes = new Map();     // id → Transporte
     this.motor = null;             // MotorPartida da partida atual
     this.mesaDaPartida = null;     // quem estava sentado quando a partida começou
@@ -72,6 +75,35 @@ export class HostSala {
     this.rotacaoTimer = null;
     this.rotacaoPendente = false;  // fim de partida: esperando para girar a mesa
     this.fimTratadoDe = null;      // motor cujo fim já agendou o giro
+  }
+
+  get aposta() { return this.estado.config.aposta || 0; }
+
+  /** Sala com aposta: só senta quem tem as fichas (o que o aparelho dela declarou). */
+  temFichas(id) {
+    return !this.aposta || (this.estado.participantes[id]?.moedas ?? 0) >= this.aposta;
+  }
+
+  avisoFichas(id) {
+    const tem = this.estado.participantes[id]?.moedas ?? 0;
+    this.enviar(id, { tipo: MSG.AVISO, texto: `Esta sala aposta 🪙 ${this.aposta} fichas: você tem ${tem}`, nivel: "erro" });
+  }
+
+  /** Antes de começar: quem ficou sem fichas (perdeu a anterior) levanta da mesa. */
+  conferirFichasMesa() {
+    const e = this.estado;
+    let ok = true;
+    for (const cor of ["brancas", "pretas"]) {
+      const id = e.mesa[cor];
+      if (!id || this.temFichas(id)) continue;
+      ok = false;
+      e.mesa[cor] = null;
+      e.revanche = [];
+      this.sentadoEm.delete(id);
+      this.paraEspectadores(id);
+      this.avisar(`🪙 ${nomeDe(e, id)} não tem fichas para a aposta (${this.aposta}) e saiu da mesa`, "alerta");
+    }
+    return ok;
   }
 
   get vagasFila() { return Math.max(1, Number(this.estado.config.vagasFila) || CONFIG.VAGAS_FILA); }
@@ -111,7 +143,8 @@ export class HostSala {
     for (const t of this.conexoes.values()) t.enviar(msg);
   }
 
-  avisar(texto, nivel = "info") { this.transmitir({ tipo: MSG.AVISO, texto, nivel }); }
+  /** grupo: avisos do mesmo grupo se substituem na tela (ex.: "sala" = entrou/sentou/começou). */
+  avisar(texto, nivel = "info", grupo = undefined) { this.transmitir({ tipo: MSG.AVISO, texto, nivel, grupo }); }
 
   aoFechar(t) {
     const id = t.idParticipante;
@@ -136,7 +169,7 @@ export class HostSala {
       e.revanche = [];
       e.propostaEmpate = null;
     } else {
-      this.avisar(`${nome} saiu da sala`);
+      this.avisar(`${nome} saiu da sala`, "info", "sala");
     }
     e.espectadores = e.espectadores.filter((x) => x !== id);
     delete e.participantes[id];
@@ -163,8 +196,18 @@ export class HostSala {
         t.enviar({ tipo: MSG.ESTADO_COMPLETO, estado: this.publicado || this.montarEstado() });
         break;
 
+      case MSG.SALDO: {
+        const p = e.participantes[id];
+        const moedas = Math.max(0, Math.floor(Number(m.moedas) || 0));
+        if (!p || p.moedas === moedas) return;
+        p.moedas = moedas;
+        if (this.aposta) this.publicar(); // sala sem aposta não precisa mostrar
+        break;
+      }
+
       case MSG.SENTAR: {
         if (cor) return; // já está sentado
+        if (!this.temFichas(id)) { this.avisoFichas(id); return; }
         if (e.chamada?.id === id) { this.aceitarChamada(id); this.publicar(); break; } // = aceitar a chamada
         // Com gente esperando, a vez é da fila: ninguém fura.
         if (e.fila.length || e.chamada) {
@@ -192,6 +235,7 @@ export class HostSala {
 
       case MSG.ENTRAR_FILA: {
         if (cor || e.fila.includes(id)) return;
+        if (!this.temFichas(id)) { this.avisoFichas(id); return; }
         // Assento livre e ninguém esperando: fila de um só não faz sentido — senta direto.
         const livre = this.assentoLivre();
         if (livre && !e.fila.length && !e.chamada) {
@@ -206,7 +250,7 @@ export class HostSala {
         }
         e.espectadores = e.espectadores.filter((x) => x !== id);
         e.fila.push(id);
-        this.avisar(`${nomeDe(e, id)} entrou na fila (#${e.fila.length})`);
+        this.avisar(`${nomeDe(e, id)} entrou na fila (#${e.fila.length})`, "info", "sala");
         // A partida já tinha acabado e a dupla ficou na mesa (fila estava vazia):
         // agora que tem gente esperando, a mesa gira.
         if (this.motor?.resultado && !this.rotacaoPendente && !this.assentoLivre()) this.agendarRotacao();
@@ -219,7 +263,7 @@ export class HostSala {
         if (!e.fila.includes(id)) return;
         if (e.chamada?.id === id) this.cancelarChamada();
         this.paraEspectadores(id);
-        this.avisar(`${nomeDe(e, id)} saiu da fila`);
+        this.avisar(`${nomeDe(e, id)} saiu da fila`, "info", "sala");
         this.chamarProximo();
         this.publicar();
         break;
@@ -288,6 +332,7 @@ export class HostSala {
         }
         if (!e.revanche.includes(id)) e.revanche.push(id);
         if (e.mesa.brancas && e.mesa.pretas && e.revanche.includes(e.mesa.brancas) && e.revanche.includes(e.mesa.pretas)) {
+          if (!this.conferirFichasMesa()) { this.chamarProximo(); this.publicar(); break; }
           // Revanche: cores invertidas.
           e.mesa = { brancas: e.mesa.pretas, pretas: e.mesa.brancas };
           this.iniciarPartida();
@@ -328,7 +373,7 @@ export class HostSala {
     }
     t.idParticipante = id;
     this.conexoes.set(id, t);
-    e.participantes[id] = { nome: limparTexto(m.nome) || "Anônimo", conectado: true };
+    e.participantes[id] = { nome: limparTexto(m.nome) || "Anônimo", conectado: true, moedas: Math.max(0, Math.floor(Number(m.moedas) || 0)) };
     if (!voltando) {
       // Sala sem espectadores: quem chega vai direto para a fila.
       if (!e.config.permiteEspectadores && e.fila.length < this.vagasFila) e.fila.push(id);
@@ -337,7 +382,7 @@ export class HostSala {
     this.chamarProximo();
     this.publicar();
     t.enviar({ tipo: MSG.ESTADO_COMPLETO, estado: this.publicado });
-    if (id !== this.meuId) this.avisar(`${e.participantes[id].nome} entrou na sala`);
+    if (id !== this.meuId) this.avisar(`${e.participantes[id].nome} entrou na sala`, "info", "sala");
   }
 
   /* ================================================================ partida */
@@ -358,7 +403,7 @@ export class HostSala {
     e.fila = e.fila.filter((x) => x !== id);
     e.espectadores = e.espectadores.filter((x) => x !== id);
     this.sentadoEm.set(id, ++this.seqSentar);
-    this.avisar(`${nomeDe(e, id)} sentou de ${NOME_COR[cor]}`, "sucesso");
+    this.avisar(`${nomeDe(e, id)} sentou de ${NOME_COR[cor]}`, "sucesso", "sala");
   }
 
   paraEspectadores(id) {
@@ -401,6 +446,7 @@ export class HostSala {
 
   aceitarChamada(id) {
     const e = this.estado;
+    if (!this.temFichas(id)) { this.recusarChamada(id, "fichas"); return; }
     const pedida = e.chamada?.cor;
     this.cancelarChamada();
     const cor = pedida && !e.mesa[pedida] ? pedida : this.assentoLivre();
@@ -415,7 +461,10 @@ export class HostSala {
     const e = this.estado;
     this.cancelarChamada();
     this.paraEspectadores(id);
-    this.avisar(motivo === "tempo" ? `${nomeDe(e, id)} não respondeu a tempo ⏳` : `${nomeDe(e, id)} passou a vez`, "alerta");
+    const texto = motivo === "tempo" ? `${nomeDe(e, id)} não respondeu a tempo ⏳`
+      : motivo === "fichas" ? `🪙 ${nomeDe(e, id)} não tem fichas para a aposta e passou a vez`
+      : `${nomeDe(e, id)} passou a vez`;
+    this.avisar(texto, "alerta");
     this.chamarProximo();
   }
 
@@ -485,6 +534,7 @@ export class HostSala {
     if (!brancas || !pretas || this.partidaEmAndamento()) return;
     const mesmaMesa = this.mesaDaPartida && this.mesaDaPartida.brancas === brancas && this.mesaDaPartida.pretas === pretas;
     if (this.motor && mesmaMesa) return; // mesma dupla: espera a revanche
+    if (!this.conferirFichasMesa()) { this.chamarProximo(); return; }
     this.iniciarPartida();
   }
 
@@ -494,7 +544,11 @@ export class HostSala {
     this.mesaDaPartida = { ...e.mesa };
     e.revanche = [];
     e.propostaEmpate = null;
-    this.avisar(`Partida começou: ${nomeDe(e, e.mesa.brancas)} (brancas) × ${nomeDe(e, e.mesa.pretas)} (pretas)`, "sucesso");
+    // Aposta: cada aparelho tira as fichas da carteira ao ver esta partida começar.
+    e.aposta = this.aposta ? { valor: this.aposta, n: ++this.seqAposta, brancas: e.mesa.brancas, pretas: e.mesa.pretas } : null;
+    // Um aviso só (substitui "entrou"/"sentou" na tela), com o pote junto se tiver aposta.
+    const pote = e.aposta ? ` · 🎰 pote de ${e.aposta.valor * 2} 🪙` : "";
+    this.avisar(`Partida começou: ${nomeDe(e, e.mesa.brancas)} × ${nomeDe(e, e.mesa.pretas)}${pote}`, "sucesso", "sala");
   }
 
   verificarRelogio() {
@@ -587,6 +641,7 @@ export class HostSala {
       vagasFila: e.config.vagasFila,
       espectadores: e.espectadores.length,
       permiteEspectadores: Boolean(e.config.permiteEspectadores),
+      aposta: this.aposta,
       criadaEm: this.criadaEm,
     };
   }
@@ -606,6 +661,16 @@ export class HostSala {
   }
 
   async encerrar() {
+    // Fechar a sala no meio de uma partida: se o host está jogando, é abandono
+    // dele (o adversário vence e leva o pote); se só assistia, a partida é
+    // cancelada e as apostas voltam para os dois.
+    if (this.partidaEmAndamento()) {
+      const cor = corDe(this.estado, this.meuId);
+      if (cor) this.motor.abandono(cor);
+      else this.motor.encerrar({ tipo: "cancelada", vencedor: null }, Date.now());
+      this.publicar();
+      await new Promise((r) => setTimeout(r, 400)); // dá tempo do resultado chegar a todos
+    }
     this.encerrada = true;
     this.timers.forEach(clearInterval);
     clearTimeout(this.chamadaTimer);

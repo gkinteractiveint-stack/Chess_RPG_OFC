@@ -147,7 +147,8 @@ export const RECOMPENSAS = {
   ONLINE_VITORIA: 30,
   EMPATE_FRACAO: 0.4,           // empate paga 40% da vitória
   DERROTA: 4,                   // participação (só se a partida teve lances de verdade)
-  LANCES_MINIMOS: 10,           // menos que isso (ex.: desistir logo) não paga participação
+  LANCES_MINIMOS: 10,           // menos que isso (ex.: desistir logo) não paga participação; online = partida anulada (pote devolvido)
+  VITORIAS_MESMO_ADV_DIA: 3,    // vitórias online que pagam moedas contra a mesma pessoa, por dia
   BATALHA_VENCIDA: 4,           // cada batalha RPG que você ganhou
   REI_DERRUBADO: 10,            // derrubou o rei inimigo numa batalha
   PRIMEIRA_VITORIA_DIA: 20,     // bônus da primeira vitória do dia

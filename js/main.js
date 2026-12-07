@@ -18,7 +18,7 @@ import { HostSala } from "./sala/hostSala.js";
 import { ClienteSala } from "./sala/clienteSala.js";
 import { meuId } from "./sala/identidade.js";
 import { PartidaOnline } from "./jogo/partidaOnline.js";
-import { aplicarVisual } from "./perfil/perfil.js";
+import { aplicarVisual, moedasAtuais } from "./perfil/perfil.js";
 import { iniciarPerfilUI } from "./ui/telaPerfil.js";
 import { iniciarNuvem } from "./perfil/nuvem.js";
 import { iniciarDesempenho } from "./ui/desempenho.js";
@@ -335,18 +335,18 @@ async function criarSalaOnline(config) {
     const banco = await obterBanco();
     const agora = banco.agora();
     const codigo = await reservarSala(banco, {
-      nome: config.nome, hostName: apelidoAtual(), privada: config.privada, status: "aguardando",
+      nome: config.nome, hostName: apelidoAtual(), privada: config.privada, status: "aguardando", aposta: config.aposta || 0,
       criadaEm: agora, ultimoSinal: agora,
     });
     espera.texto("Abrindo conexões (P2P + plano B)…");
     const host = new HostSala({ banco, salaId: codigo, config, meuId: meuId(), meuNome: apelidoAtual(), criadaEm: agora });
     const transporte = await host.iniciar();
-    const cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual() });
+    const cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual(), saldo: moedasAtuais });
     await cliente.iniciar();
     cliente.sentar("brancas");
     espera.fechar();
     abrirSala(cliente, host);
-    toast(`Sala criada! Código ${codigo}`, "sucesso", 5000);
+    toast(`Sala criada! Código ${codigo}${config.aposta ? ` · aposta de ${config.aposta} 🪙` : ""}`, "sucesso", 5000);
     if (!host.hostPeerId) toast("PeerJS indisponível: todos vão jogar pelo plano B (relay)", "alerta", 5000);
   } catch (e) {
     espera.fechar();
@@ -365,12 +365,17 @@ async function entrarSalaOnline(codigoBruto, intencao = "auto") {
     const sala = await obterSala(banco, codigo);
     if (!sala) throw new Error("Sala não encontrada. Confira o código.");
     if (!sala.ativa) throw new Error("Essa sala parece abandonada (o host sumiu).");
+    // Sala com aposta e sem fichas: entra só para assistir.
+    if (sala.aposta > moedasAtuais() && intencao !== "assistir") {
+      toast(`Esta sala aposta 🪙 ${sala.aposta} fichas e você tem ${moedasAtuais()}: entrando para assistir`, "alerta", 5000);
+      intencao = "assistir";
+    }
     espera.texto("Conectando direto ao host (P2P)…");
     const transporte = await conectarAoHost({
       banco, salaId: codigo, hostPeerId: sala.hostPeerId, meuId: meuId(),
       aoTentarRelay: () => espera.texto("P2P não rolou — conectando pelo servidor (plano B)…"),
     });
-    cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual() });
+    cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual(), saldo: moedasAtuais });
     await cliente.iniciar();
     const e = cliente.estado;
     // Assento livre só vale se ninguém espera na fila (senão seria furar a fila).
@@ -383,7 +388,7 @@ async function entrarSalaOnline(codigoBruto, intencao = "auto") {
     }
     espera.fechar();
     abrirSala(cliente, null);
-    toast(transporte.tipo === "p2p" ? "Conectado: P2P direto ⚡" : "Conectado via servidor (plano B)", transporte.tipo === "p2p" ? "sucesso" : "alerta");
+    // sem aviso de "conectado": o selo no topo (P2P / Servidor) já mostra como ligou
   } catch (e) {
     espera.fechar();
     cliente?.sair();
@@ -400,7 +405,35 @@ function voltarInicio() {
   mostrarTela("tela-inicio");
 }
 
+/* ---------------------------------------------------------------- app Android */
+/**
+ * No APK (Capacitor), o botão "voltar" do Android fecha o que estiver por cima
+ * (janela, perfil, menu), abre o menu de pausa na partida, volta do lobby ao
+ * início e, no início, minimiza o app. No navegador nada disso existe.
+ */
+function ligarVoltarAndroid() {
+  const App = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.App;
+  if (!App) return;
+  document.body.classList.add("app-nativo");
+  const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  App.addListener("backButton", () => {
+    if (document.querySelector(".modal-fundo")) return esc();
+    if (document.body.classList.contains("com-perfil")) return document.querySelector(".perfil-fechar")?.click();
+    const pausa = $("#btn-pausa");
+    if (pausa?.getAttribute("aria-expanded") === "true") return esc();
+    const tela = document.querySelector(".tela.ativa")?.id;
+    if (tela === "tela-partida") {
+      if (pausa && getComputedStyle(pausa).display !== "none") pausa.click();
+      else $("#btn-sair")?.click();
+      return;
+    }
+    if (tela === "tela-lobby") return voltarInicio();
+    App.minimizeApp();
+  });
+}
+
 /* ---------------------------------------------------------------- início */
+ligarVoltarAndroid();
 instalarDefsPecas();
 aplicarVisual(); // tabuleiro, peças e arena que o jogador equipou na loja
 montarInicio();

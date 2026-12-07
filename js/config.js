@@ -49,6 +49,12 @@ export const CONFIG = {
   VOLUME_MUSICA: 0.55,
   VOLUME_TABULEIRO: 0.35,
 
+  /* ----- Apostas online (fichas 🪙) ----- */
+  /** Valores oferecidos ao criar uma sala com aposta (por jogador). 0 = sem aposta. */
+  APOSTAS: [0, 10, 25, 50, 100, 250, 500],
+  /** Teto de segurança para o valor da aposta. */
+  APOSTA_MAXIMA: 100000,
+
   /** Controles de tempo oferecidos (minutos+incremento em segundos). "livre" = sem relógio. */
   CONTROLES_TEMPO: ["1+0", "3+2", "5+0", "10+0", "10+5", "15+10", "livre"],
   TEMPO_PADRAO: "10+0",

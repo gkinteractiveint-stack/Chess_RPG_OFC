@@ -207,6 +207,7 @@ export function textoResultado(res) {
     acordo: "por acordo",
     abandono: "por abandono",
     regicidio: "— o rei caiu em batalha",
+    cancelada: "— o host encerrou a sala",
   }[res.tipo] || "";
   return `${v} ${motivo}`.trim();
 }
@@ -223,4 +224,5 @@ export const TITULO_RESULTADO = {
   acordo: "Empate combinado",
   abandono: "Abandono",
   regicidio: "O rei caiu!",
+  cancelada: "Partida cancelada",
 };

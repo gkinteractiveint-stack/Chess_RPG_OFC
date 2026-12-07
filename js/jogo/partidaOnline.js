@@ -24,11 +24,14 @@ import { abrirModal } from "../ui/modal.js";
 import { confete } from "../ui/efeitos.js";
 import { textoResultado, TITULO_RESULTADO } from "./motorPartida.js";
 import { criarRelogio } from "./relogio.js";
-import { nomeDe, restanteChamada, posicaoNaFila } from "../sala/estadoSala.js";
+import { nomeDe, restanteChamada, posicaoNaFila, chaveAposta } from "../sala/estadoSala.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
-import { registrarPartida, contarBatalhas, avatarHtml } from "../perfil/perfil.js";
+import {
+  registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
+  reservarAposta, apostaFeita, resolverAposta, partidaCurta,
+} from "../perfil/perfil.js";
 import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 
@@ -87,6 +90,12 @@ export class PartidaOnline {
     this.menu.configurar({ titulo: "Menu", aoAbrir: () => this.atualizarAvisoMenu() });
     this.ligarBotoes();
     this.ligarCliente();
+    // Salas com aposta: o host precisa saber quantas fichas eu tenho para me deixar sentar.
+    this.pararSaldo = aoMudarPerfil((perfil) => {
+      if (this.fechada) return;
+      this.cliente.enviarSaldo(perfil.moedas);
+      if (this.estado?.config?.aposta) this.desenharSala();
+    });
     this.relogioTimer = setInterval(() => {
       this.painel.atualizarRelogios(this.relogioExibido());
       this.atualizarContagens();
@@ -136,7 +145,7 @@ export class PartidaOnline {
       this.chaveExibida = null; // força redesenhar o oficial: a peça volta deslizando
       this.desenharTabuleiro();
     });
-    c.on("aviso", (texto, nivel) => toast(texto, nivel || "info"));
+    c.on("aviso", (texto, nivel, grupo) => toast(texto, nivel || "info", 3200, grupo));
     c.on("latencia", () => this.atualizarConexao());
     c.on("desconectado", () => this.conexaoPerdida());
   }
@@ -149,7 +158,6 @@ export class PartidaOnline {
       this.orientacao = orient;
       this.tabuleiro.definirOrientacao(orient);
       this.painel.definirOrientacao(orient);
-      if (minha === "pretas" && !primeira) toast("Você está de pretas — tabuleiro girado", "info", 2200);
     }
     const mudou = (...ks) => primeira || !campos || ks.some((k) => k in campos);
     if (mudou("participantes", "mesa", "hostId", "fila", "espectadores", "chamada")) {
@@ -174,6 +182,7 @@ export class PartidaOnline {
       this.pendente = false;
       this.desenharTabuleiro();
     }
+    this.verificarAposta(); // antes do verificarFim: a aposta precisa estar no pote para ser paga
     // Começou outra partida: a janela de resultado da anterior perde o sentido.
     if (this.partida && !this.partida.resultado) this.fecharJanelaFim();
     if (mudou("partida", "mesa", "propostaEmpate", "revanche", "fila", "chamada")) {
@@ -338,9 +347,19 @@ export class PartidaOnline {
     $("#sala-codigo", this.tela).textContent = e.salaId;
     const eu = this.cliente.meuId;
     const minha = this.cliente.minhaCor;
+    // Sala com aposta: valor, pote e se eu tenho fichas para jogar.
+    const aposta = e.config.aposta || 0;
+    const semFichas = aposta > 0 && moedasAtuais() < aposta;
+    const caixaAposta = $("#sala-aposta", this.tela);
+    caixaAposta.hidden = !aposta;
+    if (aposta) {
+      caixaAposta.innerHTML = `<span>🎰 Aposta <b>${aposta}</b> 🪙 cada</span><span>Pote <b>${aposta * 2}</b> 🪙</span>`
+        + `<small>Vitória leva o pote · empate ou afogamento devolve · sair no meio perde</small>`;
+    }
     const pessoa = (id, extra = "") => {
       const li = document.createElement("li");
       li.className = "pessoa";
+      if (aposta && e.participantes[id]) extra += `<small class="pessoa-fichas">🪙 ${Number(e.participantes[id].moedas) || 0}</small>`;
       li.innerHTML = `<span class="pessoa-nome"></span>${extra}`;
       li.firstChild.textContent = `${id === e.hostId ? "👑 " : ""}${nomeDe(e, id)}${id === eu ? " (você)" : ""}`;
       if (id === eu) li.classList.add("eu");
@@ -364,7 +383,8 @@ export class PartidaOnline {
         if (!minha && ((!e.fila.length && !e.chamada) || souChamado)) {
           const b = document.createElement("button");
           b.className = "botao primario mini";
-          b.textContent = "Sentar";
+          b.textContent = semFichas ? `Faltam 🪙 ${aposta - moedasAtuais()}` : "Sentar";
+          b.disabled = semFichas;
           b.onclick = () => { this.menu.fechar({ silencioso: true }); tocar("pop"); this.cliente.sentar(souChamado ? undefined : cor); };
           li.appendChild(b);
         }
@@ -393,10 +413,11 @@ export class PartidaOnline {
     const bf = $("#btn-fila", this.tela);
     const cheia = !naFila && e.fila.length >= vagas;
     bf.hidden = Boolean(minha) || (!naFila && sentaDireto);
-    bf.disabled = cheia;
-    bf.classList.toggle("primario", !naFila && !cheia);
-    bf.classList.toggle("secundario", naFila || cheia);
-    bf.textContent = naFila ? `Sair da fila (#${posicaoNaFila(e, eu)})` : cheia ? "Fila cheia" : "🎫 Entrar na fila";
+    const bloqueado = !naFila && (cheia || semFichas);
+    bf.disabled = bloqueado;
+    bf.classList.toggle("primario", !bloqueado && !naFila);
+    bf.classList.toggle("secundario", naFila || bloqueado);
+    bf.textContent = naFila ? `Sair da fila (#${posicaoNaFila(e, eu)})` : cheia ? "Fila cheia" : semFichas ? `🪙 Precisa de ${aposta} fichas` : "🎫 Entrar na fila";
     this.atualizarContagens();
 
     const lista = $("#sala-espectadores", this.tela);
@@ -473,43 +494,74 @@ export class PartidaOnline {
     if (this.estado?.propostaEmpate === proposta && ok !== null) this.cliente.responderEmpate(Boolean(ok));
   }
 
+  /**
+   * Registra o fim no perfil e resolve a aposta — UMA vez por resultado, e já
+   * na chegada do resultado (antes de fanfarras e animações): sair da sala logo
+   * depois não pode fazer ninguém perder o prêmio. Devolve o HTML das moedas.
+   */
+  pagarFim() {
+    const p = this.partida;
+    const res = p.resultado;
+    const chave = p.tabuleiro + res.tipo;
+    if (this.pagamento?.chave === chave) return this.pagamento;
+    const e = this.estado;
+    const eu = this.cliente.meuId;
+    // Lado da aposta: quem estava sentado quando a partida começou.
+    const ladoAposta = e.aposta?.brancas === eu ? "brancas" : e.aposta?.pretas === eu ? "pretas" : null;
+    const minha = this.cliente.minhaCor || ladoAposta;
+    const venci = Boolean(minha && res.vencedor === minha);
+    const perdi = Boolean(minha && res.vencedor && res.vencedor !== minha);
+    const resultado = venci ? "vitoria" : perdi ? "derrota" : "empate";
+    let html = "";
+    const chaveAp = ladoAposta ? chaveAposta(e) : null;
+    const lances = p.lances?.length || 0;
+    // Defesa: entrou e desistiu/saiu antes de LANCES_MINIMOS → partida anulada
+    // (ninguém ganha o pote; cada um recebe as suas fichas de volta).
+    const anulada = Boolean(minha) && partidaCurta(lances, res.tipo);
+    if (minha && this.jogueiEsta === minha) {
+      this.jogueiEsta = null;
+      const outra = minha === "brancas" ? "pretas" : "brancas";
+      const adv = e.mesa[outra] || e.aposta?.[outra];
+      const r = registrarPartida({
+        modo: "online", resultado,
+        adversario: adv ? nomeDe(e, adv) : "", motivo: textoResultado(res), tipoFim: res.tipo,
+        lances, adversarioId: adv || undefined,
+        batalhas: contarBatalhas(this.regras.historico?.(this.estadoRegras()), minha),
+        chave: `${e.hostId}:${hashTexto(p.tabuleiro)}:${res.tipo}`,
+        aposta: chaveAp || undefined,
+      });
+      html = htmlRecompensa(r);
+    } else if (chaveAp) {
+      const r = resolverAposta(chaveAp, resultado, res.tipo, lances);
+      if (r) html = htmlRecompensa(r);
+    }
+    this.pagamento = { chave, html, minha, venci: venci && !anulada, perdi: perdi && !anulada, anulada };
+    return this.pagamento;
+  }
+
   async verificarFim() {
     const p = this.partida;
     if (!p?.resultado) return;
     const chave = p.tabuleiro + p.resultado.tipo;
     if (this.resultadoVisto === chave) return;
+    const { html: blocoMoedas, minha, venci, perdi, anulada } = this.pagarFim();
     if (this.batalha.aberta) return; // o rei caiu na batalha: o resultado aparece depois da fanfarra
     this.resultadoVisto = chave;
     const res = p.resultado;
-    const minha = this.cliente.minhaCor;
+    const e = this.estado;
     const est = this.estadoRegras();
+
     if (res.tipo === "xequeMate") this.tabuleiro.definirMate(this.regras.casaEmXeque(est));
     await new Promise((r) => setTimeout(r, res.tipo === "xequeMate" ? 1300 : 400));
     if (this.resultadoVisto !== chave || this.fechada) return;
 
-    const venci = minha && res.vencedor === minha;
-    const perdi = minha && res.vencedor && res.vencedor !== minha;
     if (venci || (!minha && res.vencedor)) { tocar("vitoria"); confete(); } else if (perdi) tocar("erro"); else tocar("empate");
-    const e = this.estado;
-    const nomeV = res.vencedor ? nomeDe(e, e.mesa[res.vencedor]) : "";
-    const icone = venci ? "🏆" : perdi ? "😵" : res.vencedor ? "🏆" : "🤝";
-    const frase = venci ? "Você venceu!" : perdi ? "Não foi desta vez…" : res.vencedor ? `${nomeV} venceu!` : "Ninguém perdeu hoje.";
-    let blocoMoedas = "";
-    if (minha && this.jogueiEsta === minha) {
-      this.jogueiEsta = null;
-      const outra = minha === "brancas" ? "pretas" : "brancas";
-      const r = registrarPartida({
-        modo: "online", resultado: venci ? "vitoria" : perdi ? "derrota" : "empate",
-        adversario: e.mesa[outra] ? nomeDe(e, e.mesa[outra]) : "", motivo: textoResultado(res), tipoFim: res.tipo,
-        lances: p.lances?.length || 0,
-        batalhas: contarBatalhas(this.regras.historico?.(est), minha),
-        chave: `${e.hostId}:${hashTexto(p.tabuleiro)}:${res.tipo}`,
-      });
-      blocoMoedas = htmlRecompensa(r);
-    }
+    const nomeV = res.vencedor ? nomeDe(e, e.mesa[res.vencedor] || e.aposta?.[res.vencedor]) : "";
+    const icone = anulada ? "🚫" : venci ? "🏆" : perdi ? "😵" : res.vencedor ? "🏆" : "🤝";
+    const frase = anulada ? "Partida anulada: curta demais" : venci ? "Você venceu!" : perdi ? "Não foi desta vez…" : res.vencedor ? `${nomeV} venceu!` : "Ninguém perdeu hoje.";
     const botoes = [{ texto: "Fechar", valor: "fechar", classe: "secundario" }];
     const gira = e.fila.length > 0;
-    if (minha && e.mesa.brancas && e.mesa.pretas && !gira) botoes.push({ texto: "⚔ Revanche", valor: "revanche", classe: "primario" });
+    if (this.cliente.minhaCor && e.mesa.brancas && e.mesa.pretas && !gira) botoes.push({ texto: "⚔ Revanche", valor: "revanche", classe: "primario" });
     this.fecharJanelaFim();
     const ctrl = new AbortController();
     this.janelaFim = ctrl;
@@ -527,6 +579,24 @@ export class PartidaOnline {
     });
     if (this.janelaFim === ctrl) this.janelaFim = null;
     if (escolha === "revanche") this.cliente.pedirRevanche();
+  }
+
+  /**
+   * Sala com aposta: ao ver começar uma partida em que estou sentado, minhas
+   * fichas vão para o pote (uma vez só por partida, mesmo reconectando).
+   */
+  verificarAposta() {
+    const e = this.estado;
+    const a = e?.aposta;
+    const p = this.partida;
+    if (!a || !p) return;
+    const eu = this.cliente.meuId;
+    if (a.brancas !== eu && a.pretas !== eu) return;
+    const chave = chaveAposta(e);
+    if (apostaFeita(chave)) return;
+    // Se a partida já acabou antes de eu ver um lance, reserva igual: o fim paga certo.
+    // O aviso do pote já vem junto com "Partida começou" (do host): aqui não repete.
+    reservarAposta(chave, a.valor);
   }
 
   fecharJanelaFim() {
@@ -617,8 +687,10 @@ export class PartidaOnline {
       this.painel.definirOrientacao(this.orientacao);
     });
     on("#btn-copiar-codigo", async () => {
-      const link = `${location.origin}${location.pathname}?sala=${this.estado.salaId}`;
-      try { await navigator.clipboard.writeText(link); toast(`Link copiado! Código: ${this.estado.salaId}`, "sucesso"); }
+      // No app Android o endereço é interno (https://localhost): copia só o código.
+      const noApp = globalThis.Capacitor?.isNativePlatform?.();
+      const link = noApp ? this.estado.salaId : `${location.origin}${location.pathname}?sala=${this.estado.salaId}`;
+      try { await navigator.clipboard.writeText(link); toast(noApp ? `Código copiado: ${this.estado.salaId}` : `Link copiado! Código: ${this.estado.salaId}`, "sucesso"); }
       catch { toast(`Código da sala: ${this.estado.salaId}`, "info", 6000); }
     });
     on("#btn-sair", async () => {
@@ -626,7 +698,7 @@ export class PartidaOnline {
         titulo: this.host ? "Encerrar a sala?" : "Sair da sala?",
         conteudo: this.host
           ? "<p>Você é o host: sair <strong>encerra a sala para todos</strong>. (A migração automática de host chega na Etapa 4.)</p>"
-          : "<p>Se estiver jogando, você perde a partida por abandono.</p>",
+          : `<p>Se estiver jogando, você perde a partida por abandono${this.estado?.aposta && this.cliente.minhaCor && this.partida && !this.partida.resultado && !partidaCurta(this.partida.lances?.length || 0, "abandono") ? " <strong>e as fichas apostadas</strong>" : ""}.</p>`,
         botoes: [{ texto: "Ficar", valor: false, classe: "secundario" }, { texto: this.host ? "Encerrar" : "Sair", valor: true, classe: "perigo" }],
       });
       if (ok) this.sair();
@@ -637,6 +709,7 @@ export class PartidaOnline {
 
   async conexaoPerdida() {
     if (this.fechada) return;
+    this.resolverApostaAoSair();
     this.parar();
     await abrirModal({
       titulo: "Conexão perdida",
@@ -649,6 +722,7 @@ export class PartidaOnline {
 
   parar() {
     this.fechada = true;
+    this.pararSaldo?.();
     this.chamadaAberta?.abort();
     this.janelaConfronto?.abort();
     this.batalha.destruir();
@@ -663,7 +737,21 @@ export class PartidaOnline {
     for (const id of ["#btn-empate", "#btn-desistir", "#btn-girar"]) $(id, this.tela).hidden = false;
   }
 
+  /**
+   * Saindo (ou caindo) no meio de uma partida com aposta: o host dá abandono.
+   * Se ainda era curta, ela é anulada para os dois → devolve as minhas fichas;
+   * senão as fichas ficam no pote do adversário.
+   */
+  resolverApostaAoSair() {
+    const e = this.estado, p = this.partida;
+    if (!e?.aposta || !p || p.resultado) return;
+    const eu = this.cliente.meuId;
+    if (e.aposta.brancas !== eu && e.aposta.pretas !== eu) return;
+    resolverAposta(chaveAposta(e), "derrota", "abandono", p.lances?.length || 0);
+  }
+
   async sair() {
+    this.resolverApostaAoSair();
     this.parar();
     this.cliente.sair();
     if (this.host) await this.host.encerrar();

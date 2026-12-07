@@ -1,0 +1,21 @@
+{
+  "appId": "com.chessrpg.app",
+  "appName": "Chess RPG",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0e1120"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com"
+      ]
+    },
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    }
+  }
+}

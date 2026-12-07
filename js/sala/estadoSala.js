@@ -14,7 +14,10 @@
  *                reabrir o aviso). restanteMs é ancorado no relógio local, como o relógio.
  *   espectadores:[ids]                     quem só assiste (mesa, fila e espectadores
  *                                          são papéis exclusivos: cada id está em um só)
- *   participantes: { id: { nome, conectado } }
+ *   participantes: { id: { nome, conectado, moedas } }   moedas = fichas que a pessoa declarou ter
+ *   aposta:      null | { valor, n, brancas, pretas }   sala com aposta: fichas de CADA jogador
+ *                na partida n (quem estava sentado quando ela começou). Vencedor leva 2×valor;
+ *                empate (afogamento incluso) devolve valor a cada um.
  *   hostId,
  *   ordemSucessao: [ids]  mesa → fila → espectadores (migração de host, Etapa 4)
  *   config:      { nome, variante, tempo, privada, vagasFila, permiteEspectadores, rotacao }
@@ -42,6 +45,7 @@ export function criarEstadoSala({ salaId, config, hostId }) {
     config,
     propostaEmpate: null,
     revanche: [],
+    aposta: null,
   };
 }
 
@@ -88,6 +92,11 @@ export function restanteChamada(chamada, agoraLocal = Date.now()) {
 /** Posição (1, 2, 3…) do id na fila, ou 0 se não estiver nela. */
 export function posicaoNaFila(e, id) {
   return (e?.fila?.indexOf(id) ?? -1) + 1;
+}
+
+/** Chave única da aposta da partida atual (a mesma em todos os aparelhos). */
+export function chaveAposta(e) {
+  return e?.aposta ? `aposta:${e.salaId}:${e.hostId}:${e.aposta.n}` : null;
 }
 
 export function nomeDe(e, id) {

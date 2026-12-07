@@ -6,7 +6,8 @@
  * próprio host — a lógica do jogo nunca sabe por qual caminho a mensagem veio.
  *
  * ─── participante → host ───────────────────────────────────────────────
- *  hello            { id, nome }                 primeira mensagem; id persiste na aba
+ *  hello            { id, nome, moedas }         primeira mensagem; id persiste na aba
+ *  saldo            { moedas }                   fichas na carteira mudaram (salas com aposta)
  *  pedirEstado      {}                           pulei uma versão: me mande tudo
  *  ping             { t }                        medição de latência (host responde pong)
  *  sentar           { cor? }                     ocupar assento livre ("brancas"/"pretas")
@@ -67,6 +68,7 @@ export const MSG = Object.freeze({
   HEARTBEAT: "heartbeat",
   NOVO_HOST: "novoHost",
   RESPONDER: "responder",
+  SALDO: "saldo",
 });
 
 /** Limpa textos vindos da rede (nomes, chat): nunca confie no outro lado. */
