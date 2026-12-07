@@ -1850,3 +1850,118 @@ html.leve .status[data-tipo="xeque"] { animation: status-pop .45s var(--mola); b
 .selo-aposta { color: var(--ouro); font-weight: 800; }
 .dica-aposta { margin: 6px 0 2px; font-size: 12px; color: var(--texto-2); }
 .recompensa-linhas li.perda b { color: #ff7a7a; }
+
+/* ================================================================
+   Chess TPS — tiroteio 3D (js/ui/tiroteio.js)
+   ================================================================ */
+.tiroteio {
+  position: fixed; inset: 0; z-index: 9000; overflow: hidden; background: #0b0a18;
+  user-select: none; -webkit-user-select: none; touch-action: none; color: #fff;
+  font-family: var(--fonte-titulo);
+}
+.tt-canvas, .tt-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tt-vinheta { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+  box-shadow: inset 0 0 120px 30px rgba(255, 40, 60, .55); }
+.tiroteio.exposto.lutando .tt-vinheta { opacity: .35; box-shadow: inset 0 0 90px 10px rgba(255, 180, 60, .35); }
+.tiroteio.doeu .tt-vinheta { animation: tt-doeu .45s ease-out; }
+@keyframes tt-doeu { from { opacity: 1; box-shadow: inset 0 0 140px 50px rgba(255, 30, 50, .75); } }
+
+/* topo: vidas e tempo */
+.tt-topo {
+  position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: start;
+  padding: calc(10px + var(--seguro-topo)) 12px 0; pointer-events: none;
+}
+.tt-vida { display: grid; gap: 3px; min-width: 0; }
+.tt-vida.ele { text-align: right; }
+.tt-nome { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 4px #000; }
+.tt-nome small { font-weight: 500; opacity: .75; }
+.tt-vida i { display: block; height: 12px; border-radius: 99px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25); overflow: hidden; }
+.tt-vida b { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #2ee6a0, #9cf5a6); transition: width .25s; }
+.tt-vida.ele i { transform: scaleX(-1); }
+.tt-vida.ele b { background: linear-gradient(90deg, #ff4d6d, #ff9a6b); }
+.tt-vida.baixa b { animation: tt-pisca .6s infinite alternate; }
+@keyframes tt-pisca { to { filter: brightness(1.8); } }
+.tt-vida em { font-style: normal; font-size: 12px; opacity: .85; text-shadow: 0 1px 3px #000; }
+.tt-tempo { min-width: 52px; text-align: center; font-size: 26px; font-weight: 700; padding: 2px 10px; border-radius: 12px;
+  background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.2); }
+.tt-tempo.acabando { color: var(--vermelho); animation: tt-pisca .5s infinite alternate; }
+
+/* mira */
+.tt-mira { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .15s; }
+.tiroteio.mirando .tt-mira { opacity: 1; }
+.tt-mira i { position: absolute; background: #fff; box-shadow: 0 0 3px #000; }
+.tt-mira i:nth-child(1) { left: 16px; top: 0; width: 2px; height: 10px; }
+.tt-mira i:nth-child(2) { left: 16px; bottom: 0; width: 2px; height: 10px; }
+.tt-mira i:nth-child(3) { top: 16px; left: 0; height: 2px; width: 10px; }
+.tt-mira i:nth-child(4) { top: 16px; right: 0; height: 2px; width: 10px; }
+.tiroteio.arma-n .tt-mira { width: 70px; height: 70px; border: 2px dashed rgba(255,255,255,.7); border-radius: 50%; }
+.tiroteio.arma-n .tt-mira i { display: none; }
+.tiroteio.zoom .tt-mira { width: 100vmax; height: 100vmax; border-radius: 50%; box-shadow: 0 0 0 100vmax rgba(0,0,0,.88); }
+.tiroteio.zoom .tt-mira i:nth-child(1), .tiroteio.zoom .tt-mira i:nth-child(2) { left: calc(50% - 1px); height: 50%; width: 2px; background: rgba(0,0,0,.8); box-shadow: none; }
+.tiroteio.zoom .tt-mira i:nth-child(3), .tiroteio.zoom .tt-mira i:nth-child(4) { top: calc(50% - 1px); width: 50%; height: 2px; background: rgba(0,0,0,.8); box-shadow: none; }
+.tt-marca { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%) rotate(45deg); pointer-events: none; opacity: 0; }
+.tt-marca::before, .tt-marca::after { content: ""; position: absolute; background: #fff; }
+.tt-marca::before { left: 14px; top: 0; width: 3px; height: 30px; }
+.tt-marca::after { top: 14px; left: 0; height: 3px; width: 30px; }
+.tt-marca.cabeca::before, .tt-marca.cabeca::after { background: var(--vermelho); }
+.tt-marca.ativa { animation: tt-marca .3s ease-out; }
+@keyframes tt-marca { from { opacity: 1; transform: translate(-50%, -50%) rotate(45deg) scale(1.3); } to { opacity: 0; transform: translate(-50%, -50%) rotate(45deg) scale(.8); } }
+.tt-numeros { position: absolute; inset: 0; pointer-events: none; }
+.tt-numeros b { position: absolute; transform: translate(-50%, -50%); font-size: 22px; color: #fff; text-shadow: 0 2px 4px #000; animation: tt-num .9s ease-out forwards; }
+.tt-numeros b.cabeca { color: var(--ouro); font-size: 28px; }
+@keyframes tt-num { to { opacity: 0; transform: translate(-50%, -160%); } }
+.tt-aviso { position: absolute; left: 50%; top: calc(70px + var(--seguro-topo)); transform: translateX(-50%); max-width: 90vw; text-align: center;
+  padding: 8px 14px; border-radius: 12px; background: rgba(0,0,0,.6); font-family: var(--fonte, system-ui); font-weight: 700; font-size: 14px; pointer-events: none; }
+
+/* controles */
+.tt-controles { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
+  padding: 0 14px calc(16px + var(--seguro-baixo)); pointer-events: none; opacity: 0; transition: opacity .3s; }
+.tiroteio.lutando .tt-controles { opacity: 1; }
+.tiroteio.acabou .tt-controles, .tiroteio.acabou .tt-mira { opacity: 0 !important; }
+.tt-esquerda, .tt-direita { display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.tt-esquerda { align-items: flex-start; }
+.tt-direita { align-items: flex-end; }
+.tt-btn { pointer-events: auto; touch-action: none; border: 2px solid rgba(255,255,255,.35); color: #fff; cursor: pointer;
+  background: rgba(20, 22, 40, .55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  font-family: var(--fonte-titulo); font-weight: 700; display: grid; place-items: center; transition: transform .1s, background .15s; }
+.tt-btn:active { transform: scale(.92); }
+.tt-btn span { font-size: 11px; letter-spacing: .06em; }
+.tt-mirar { width: 82px; height: 82px; border-radius: 50%; font-size: 26px; line-height: 1; }
+.tiroteio.mirando .tt-mirar { background: rgba(255, 209, 102, .4); border-color: var(--ouro); }
+.tt-atirar { width: 96px; height: 96px; border-radius: 50%; font-size: 30px; line-height: 1; background: rgba(255, 77, 109, .45); border-color: rgba(255, 120, 140, .8); }
+.tt-recarregar { width: 48px; height: 48px; border-radius: 50%; font-size: 20px; }
+.tt-paredes { display: flex; gap: 8px; }
+.tt-parede { width: 50px; height: 44px; border-radius: 12px; font-size: 18px; }
+.tt-parede.ativa { background: rgba(46, 230, 160, .35); border-color: var(--verde); }
+.tt-parede.quebrada { opacity: .45; text-decoration: line-through; }
+.tt-municao { text-align: right; text-shadow: 0 2px 4px #000; pointer-events: none; }
+.tt-municao b { display: block; font-size: 26px; }
+.tt-municao small { font-size: 12px; opacity: .85; font-family: var(--fonte, system-ui); font-weight: 700; }
+.tt-municao.vazio b { color: var(--vermelho); }
+.tt-dica { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; margin: 0; font-size: 12px; opacity: .55; pointer-events: none;
+  font-family: var(--fonte, system-ui); }
+@media (pointer: coarse) { .tt-dica { display: none; } }
+@media (pointer: fine) { .tt-controles { padding-bottom: 34px; } }
+
+/* intro e final */
+.tt-intro { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center;
+  background: radial-gradient(circle, rgba(20,18,40,.75), rgba(5,5,12,.96)); transition: opacity .5s; }
+.tiroteio.lutando .tt-intro { opacity: 0; pointer-events: none; }
+.tiroteio.sem-intro .tt-intro { display: none; }
+.tt-intro > small { letter-spacing: .3em; color: var(--ouro); font-size: 14px; }
+.tt-versus { display: flex; align-items: center; gap: 18px; padding: 0 16px; }
+.tt-versus div { display: grid; gap: 4px; }
+.tt-versus b { font-size: clamp(18px, 5vw, 30px); }
+.tt-versus span { font-size: 14px; opacity: .8; font-family: var(--fonte, system-ui); font-weight: 700; }
+.tt-versus em { font-style: normal; font-size: 34px; color: var(--vermelho); }
+.tt-contagem { margin: 8px 0 0; min-height: 70px; font-size: 64px; font-weight: 700; color: var(--ouro); text-shadow: 0 4px 20px rgba(255, 209, 102, .5); }
+.tt-contagem.pulsa { animation: tt-pulsa .6s ease-out; }
+@keyframes tt-pulsa { from { transform: scale(1.8); opacity: 0; } }
+.tt-carregando { margin: 0; font-size: 14px; opacity: .7; font-family: var(--fonte, system-ui); }
+.tt-final { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; text-align: center;
+  background: rgba(5, 5, 12, .45); animation: aparecer .4s ease-out; pointer-events: none; }
+.tt-final b { font-size: clamp(44px, 12vw, 84px); letter-spacing: .04em; }
+.tt-final.ganhou b { color: var(--ouro); text-shadow: 0 6px 30px rgba(255, 209, 102, .6); }
+.tt-final.perdeu b { color: var(--vermelho); text-shadow: 0 6px 30px rgba(255, 77, 109, .6); }
+.tt-final small, .tt-final span { font-size: 18px; font-family: var(--fonte, system-ui); font-weight: 700; }
+body.em-tiroteio #toasts { display: none; }

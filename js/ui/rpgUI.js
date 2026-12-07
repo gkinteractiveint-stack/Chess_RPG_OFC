@@ -12,6 +12,7 @@ import { nomeUnidade, ehFeminino } from "./telaBatalha.js";
 /** "o"/"a" (ou "O"/"A" no começo da frase). */
 const artigo = (tipo, maiuscula) => (ehFeminino(tipo) ? "a" : "o")[maiuscula ? "toUpperCase" : "toLowerCase"]();
 import { FICHAS, PODERES, REGRAS_RPG } from "../regras/rpgDados.js";
+import { ARMAS, REGRAS_TPS } from "../regras/tpsDados.js";
 
 
 function membros(lista) {
@@ -31,7 +32,7 @@ function membros(lista) {
  * @param {AbortSignal} [o.cancelar]
  * @returns {Promise<boolean>}
  */
-export async function perguntarConfronto(p, { nome, contra, cancelar } = {}) {
+export async function perguntarConfronto(p, { nome, contra, cancelar, tiroteio = false } = {}) {
   const lider = p.equipes.atacantes[0], alvo = p.equipes.defensores[0];
   const na = p.equipes.atacantes.length, nd = p.equipes.defensores.length;
   tocar("investida");
@@ -50,11 +51,11 @@ export async function perguntarConfronto(p, { nome, contra, cancelar } = {}) {
         <span class="confronto-x">×</span>
         <div class="confronto-time defesa">${membros(p.equipes.defensores)}</div>
       </div>
-      <div class="confronto-placar">${na} × ${nd}</div>
+      <div class="confronto-placar">${tiroteio ? `${ARMAS[lider.tipo].icone} ${ARMAS[lider.tipo].nome} × ${ARMAS[alvo.tipo].icone} ${ARMAS[alvo.tipo].nome}` : `${na} × ${nd}`}</div>
       <p class="confronto-contra">Você tem ${contra} contra-ataque${contra === 1 ? "" : "s"}. Confrontar gasta 1.</p>`,
     botoes: [
       { texto: "Deixar capturar", valor: false, classe: "secundario" },
-      { texto: "⚔ Confrontar!", valor: true, classe: "primario" },
+      { texto: tiroteio ? "🔫 Tiroteio!" : "⚔ Confrontar!", valor: true, classe: "primario" },
     ],
     aoAbrir: (raiz) => { const n = raiz.querySelector(".confronto-nome"); if (n) n.textContent = nome; },
   });
@@ -89,6 +90,34 @@ export function abrirRegras() {
         ${linhas}
       </table>
       <p><small>A barrinha embaixo de cada peça mostra a vida que ela ainda tem.</small></p>
+    </div>`,
+    botoes: [{ texto: "Bora jogar!", valor: true, classe: "primario" }],
+  });
+}
+
+/** Janela "Regras do Chess TPS" (armas de cada peça e como funciona o tiroteio). */
+export function abrirRegrasTPS() {
+  const linhas = Object.entries(ARMAS).map(([tipo, a]) => `<tr>
+      <td><span class="mini peca-estatica brancas">${svgPeca(tipo)}</span> ${FICHAS[tipo].nome}</td>
+      <td>${FICHAS[tipo].hp}</td>
+      <td>${a.icone} <b>${a.nome}</b><br><small>${a.desc}</small></td></tr>`).join("");
+  return abrirModal({
+    titulo: "🔫 Regras do Chess TPS",
+    classe: "modal-regras",
+    conteudo: `<div class="regras-rpg">
+      <p>Xadrez normal, mas quando uma peça vai comer outra pode virar <b>tiroteio em 3D</b>!</p>
+      <ul>
+        <li><b>Contra-ataques ⚔:</b> cada lado começa com ${REGRAS_RPG.CONTRA_INICIAL}. A cada ${REGRAS_RPG.INVESTIDAS_POR_CONTRA} investidas você ganha mais 1. Quando atacarem uma peça sua, gaste 1 para partir para o tiroteio em vez de deixar capturar.</li>
+        <li><b>Cover:</b> cada lado tem 3 paredes. Toque ◀ ● ▶ para correr até outra — no caminho você fica exposto.</li>
+        <li><b>Mirar:</b> para atirar você precisa <b>sair do cover</b>. A câmera vai para a primeira pessoa e aí você também pode levar tiro. Atire e volte!</li>
+        <li><b>Tiro na cabeça</b> dá ×${REGRAS_TPS.CABECA_MULT} de dano. A bazuca quebra paredes.</li>
+        <li>Quem zerar a vida cai. A vida que sobrar fica na peça (não volta). Em ${REGRAS_TPS.TEMPO}s, se ninguém cair, perde quem tem menos vida.</li>
+        <li>Atacante vence → toma a casa. Defesa vence → o atacante morre. Se um <b>rei</b> cair, o dono perde a partida.</li>
+      </ul>
+      <table class="tabela-fichas">
+        <tr><th>Peça</th><th>❤ Vida</th><th>Arma</th></tr>
+        ${linhas}
+      </table>
     </div>`,
     botoes: [{ texto: "Bora jogar!", valor: true, classe: "primario" }],
   });

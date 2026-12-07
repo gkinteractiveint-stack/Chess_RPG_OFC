@@ -160,13 +160,19 @@ function montarInicio() {
 
 /* ---------------------------------------------------------------- partida local */
 let partida = null;
+// Só para testes automáticos (index.html?debug): expõe a partida atual no console.
+if (new URLSearchParams(location.search).has("debug")) Object.defineProperty(globalThis, "__chessnr", { get: () => ({ partida }) });
 
-/** Chips "Modo de jogo" (Xadrez RPG / Clássico) — a escolha fica salva. */
-function chipsVariante() {
-  const salva = armazenamento.ler("xadrez.variante", CONFIG.VARIANTE_PADRAO);
-  return listarVariantes().map((v) => `
+const ICONE_VARIANTE = { rpg: "⚔ ", tps: "🔫 ", classico: "♟ " };
+/** Chips "Modo de jogo" (Xadrez RPG / Chess TPS / Clássico) — a escolha fica salva.
+ *  modo: "local" | "bot" — variantes com info.modos só aparecem onde funcionam. */
+function chipsVariante(modo) {
+  const lista = listarVariantes().filter((v) => !v.modos || v.modos.includes(modo));
+  let salva = armazenamento.ler("xadrez.variante", CONFIG.VARIANTE_PADRAO);
+  if (!lista.some((v) => v.id === salva)) salva = CONFIG.VARIANTE_PADRAO;
+  return lista.map((v) => `
     <label class="chip"><input type="radio" name="variante" value="${v.id}" ${v.id === salva ? "checked" : ""}/>
-    <span>${v.id === "rpg" ? "⚔ " : "♟ "}${v.nome}</span></label>`).join("");
+    <span>${ICONE_VARIANTE[v.id] || "♟ "}${v.nome}</span></label>`).join("");
 }
 function lerVariante(raiz) {
   const v = raiz.querySelector("input[name=variante]:checked")?.value || CONFIG.VARIANTE_PADRAO;
@@ -190,7 +196,7 @@ async function configurarLocal() {
         <label class="campo"><span><i class="bolinha brancas"></i>Brancas</span><input id="nome-brancas" maxlength="20" /></label>
         <label class="campo"><span><i class="bolinha pretas"></i>Pretas</span><input id="nome-pretas" maxlength="20" /></label>
       </div>
-      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante()}</div>
+      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante("local")}</div>
       <p class="rotulo">Controle de tempo</p>
       <div class="chips">${chips}</div>
       <label class="interruptor"><input type="checkbox" id="girar-auto" ${armazenamento.ler("xadrez.girarAuto") === "1" ? "checked" : ""}/>
@@ -257,7 +263,7 @@ async function configurarBot() {
     titulo: "Desafiar o bot 🤖",
     classe: "modal-config",
     conteudo: `
-      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante()}</div>
+      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante("bot")}</div>
       <p class="rotulo">Nível</p><div class="chips">${chipsNivel}</div>
       <p class="rotulo">Você joga de</p><div class="chips">${chipsCor}</div>
       <p class="rotulo">Controle de tempo</p><div class="chips">${chipsTempo}</div>`,
@@ -417,6 +423,7 @@ function ligarVoltarAndroid() {
   document.body.classList.add("app-nativo");
   const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   App.addListener("backButton", () => {
+    if (document.body.classList.contains("em-tiroteio")) return; // no meio do tiroteio o voltar não faz nada
     if (document.querySelector(".modal-fundo")) return esc();
     if (document.body.classList.contains("com-perfil")) return document.querySelector(".perfil-fechar")?.click();
     const pausa = $("#btn-pausa");

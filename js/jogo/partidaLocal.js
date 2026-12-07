@@ -17,6 +17,9 @@
  * pergunta/mostra e repassa as respostas ao motor (motor.responder); a
  * batalha é desenhada pela TelaBatalha. O tabuleiro só anda depois que a
  * tela da batalha fecha.
+ *
+ * Chess TPS: igual, mas a pendência depois do confronto é um "duelo": abre o
+ * tiroteio 3D (Tiroteio), que devolve a vida que sobrou para cada peça.
  */
 import { MotorPartida, textoResultado, TITULO_RESULTADO } from "./motorPartida.js";
 import { pedirJogadaBot } from "./botGenerico.js";
@@ -28,7 +31,8 @@ import { abrirModal } from "../ui/modal.js";
 import { confete } from "../ui/efeitos.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
-import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
+import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
+import { Tiroteio } from "../ui/tiroteio.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
 import { registrarPartida, contarBatalhas, avatarHtml } from "../perfil/perfil.js";
@@ -81,9 +85,11 @@ export class PartidaLocal {
     this.tokenBot++;
     this.janelaConfronto?.abort();
     if (this.batalha.aberta) this.batalha.destruir();
+    this.tiroteio?.destruir();
+    this.tiroteio = null;
     this.motor = new MotorPartida({ regrasId: variante, tempo });
     const regras = this.motor.regras;
-    if (regras.batalha) precarregarMusica();
+    if (regras.batalha || regras.duelo) precarregarMusica();
     tocarMusicaTabuleiro();
     this.pecasIniciais = regras.pecas(regras.estadoInicial());
     this.fimMostrado = false;
@@ -113,7 +119,7 @@ export class PartidaLocal {
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
     this.tela.querySelector("#btn-girar").hidden = Boolean(this.bot);
-    this.tela.querySelector("#btn-regras").hidden = !regras.batalha;
+    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo;
 
     const v = this.motor.visao();
     this.tabuleiro.render(v.pecas, { animar: false });
@@ -184,6 +190,7 @@ export class PartidaLocal {
     const p = this.motor.pendencia;
     if (!p || this.pausado) return;
     if (p.tipo === "batalha") { this.sincronizarBatalha(); return; }
+    if (p.tipo === "duelo") { this.abrirTiroteio(p); return; }
     // Decisão de confronto
     this.atualizarStatus();
     if (this.bot && p.cor === this.bot.cor) {
@@ -193,7 +200,8 @@ export class PartidaLocal {
       if (token !== this.tokenBot) return;
       this.painel.definirPensando(null);
       const resp = this.motor.regras.respostaBot(this.motor.estado, p.cor);
-      toast(resp.confrontar ? "🤖 O bot gastou um contra-ataque: CONFRONTO!" : "🤖 O bot deixou capturar", resp.confrontar ? "alerta" : "info");
+      const tiro = Boolean(this.motor.regras.duelo);
+      toast(resp.confrontar ? (tiro ? "🤖 O bot gastou um contra-ataque: TIROTEIO!" : "🤖 O bot gastou um contra-ataque: CONFRONTO!") : "🤖 O bot deixou capturar", resp.confrontar ? "alerta" : "info");
       this.responder(resp);
       return;
     }
@@ -204,6 +212,7 @@ export class PartidaLocal {
       nome: this.bot ? null : this.config.nomes[p.cor],
       contra,
       cancelar: this.janelaConfronto.signal,
+      tiroteio: Boolean(this.motor.regras.duelo),
     });
     if (this.janelaConfronto.signal.aborted) return;
     this.janelaConfronto = null;
@@ -220,7 +229,24 @@ export class PartidaLocal {
       this.tabuleiro.marcarConfronto(null);
       if (r.lance) { this.mostrarLance(r.lance); return; } // deixou capturar
     }
+    if (p.tipo === "duelo") { if (r.lance) this.mostrarLance(r.lance); return; }
+    if (this.motor.pendencia?.tipo === "duelo") { this.tratarPendencia(); return; }
     this.sincronizarBatalha();
+  }
+
+  /** Chess TPS: abre o tiroteio 3D e, quando acabar, manda a vida que sobrou para as regras. */
+  async abrirTiroteio(p) {
+    if (this.tiroteio) return; // já aberto (ex.: voltou da pausa)
+    this.atualizarStatus();
+    const t = new Tiroteio({ duelo: p.d, lado: this.corHumano || p.d.atacante, nivel: this.bot?.nivel });
+    this.tiroteio = t;
+    pararMusicaTabuleiro(200);
+    const r = await t.abrir();
+    if (this.tiroteio !== t) return; // partida nova / saiu no meio
+    this.tiroteio = null;
+    tocarMusicaTabuleiro();
+    if (!r || this.motor.pendencia?.tipo !== "duelo") return;
+    this.responder(r);
   }
 
   /** Manda o estado atual da batalha para a tela (e chama o bot, se for a vez dele). */
@@ -305,6 +331,7 @@ export class PartidaLocal {
       return;
     }
     if (p?.tipo === "batalha") { this.painel.definirStatus("⚔ Batalha em andamento!", "xeque"); return; }
+    if (p?.tipo === "duelo") { this.painel.definirStatus("🔫 Tiroteio em andamento!", "xeque"); return; }
     if (this.vezDoBot()) this.painel.definirStatus(v.xeque ? "Xeque no bot! 🤖 pensando…" : "🤖 Bot pensando…", v.xeque ? "xeque" : "bot");
     else if (v.xeque) this.painel.definirStatus(this.bot ? "Xeque! Defenda seu rei!" : `Xeque! ${NOME_COR[v.vezDe]} precisam se defender`, "xeque");
     else if (this.bot) this.painel.definirStatus("Sua vez!", v.vezDe);
@@ -355,7 +382,7 @@ export class PartidaLocal {
   /** Desfazer (só contra o bot): volta até ser a vez do humano de novo. */
   desfazer() {
     const n = this.motor.lances.length;
-    if (!n || this.motor.pendencia || this.batalha.aberta) return;
+    if (!n || this.motor.pendencia || this.batalha.aberta || this.tiroteio) return;
     this.tokenBot++; // cancela um bot que esteja pensando
     this.painel.definirPensando(null);
     // Se é a vez do humano, o bot já respondeu: volta 2 lances (o dele e o seu).
@@ -491,7 +518,7 @@ export class PartidaLocal {
       this.girarPara(this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas");
     });
     on("#btn-desfazer", () => this.desfazer());
-    on("#btn-regras", () => abrirRegras());
+    on("#btn-regras", () => (this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-nova", async () => {
       if (!this.motor.resultado && this.motor.lances.length) {
         const ok = await abrirModal({
@@ -514,6 +541,8 @@ export class PartidaLocal {
     this.tokenBot++;
     this.janelaConfronto?.abort();
     this.batalha.destruir();
+    this.tiroteio?.destruir();
+    this.tiroteio = null;
     pararMusicaTabuleiro();
   }
 

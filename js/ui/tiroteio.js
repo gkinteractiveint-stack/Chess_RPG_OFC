@@ -1,0 +1,1216 @@
+/**
+ * tiroteio.js — Chess TPS: o duelo de tiro em 3D (Three.js, carregado só na
+ * primeira vez que um tiroteio abre).
+ *
+ * Arena: cada lado tem 3 paredes. A peça fica atrás de uma delas (cover) e
+ * troca de parede correndo — exposta no caminho. Para atirar ela precisa SAIR
+ * do cover (mirar): a câmera vai para a primeira pessoa e ela fica exposta,
+ * então é a hora em que também pode levar tiro. Quem zerar a vida cai.
+ *
+ * Não decide nada do xadrez: devolve só a vida que sobrou de cada um.
+ *
+ *   const t = new Tiroteio({ duelo, lado, nivel });
+ *   const r = await t.abrir();   // { hpAtacante, hpDefensor } ou null (fechado no meio)
+ *   t.destruir();                // sair da partida no meio do tiroteio
+ *
+ * Controles
+ *   Celular: botões de parede (◀ ● ▶), MIRAR (segurar, ou tocar para travar),
+ *            arrastar a tela para mirar, ATIRAR (arrastar nele também mira).
+ *   PC: A/S/D ou ←/→ trocam de parede · botão direito ou Espaço = mirar ·
+ *       clique = atirar · R = recarregar.
+ */
+import { estaMudo } from "./som.js";
+import { tocarBatalha, pararMusica } from "./musica.js";
+import { nomeUnidade } from "./telaBatalha.js";
+import { ARMAS, REGRAS_TPS as RT, IA_TPS } from "../regras/tpsDados.js";
+
+let THREE = null;
+async function carregarThree() {
+  THREE ||= await import("../../vendor/three.min.js");
+  return THREE;
+}
+
+/* ------------------------------------------------------------- arena */
+const XS = [-5, 0, 5];                 // posição das 3 paredes (x)
+const Z_PAREDE = 8.5;                  // linha das paredes (o inimigo usa -Z_PAREDE)
+const ATRAS = 1.0;                     // a peça fica a 1 m atrás da parede
+const PAREDE = { larg: 2.5, alt: 2.6, prof: 0.6 };
+const ESPIAR = [1, 1, -1];             // para que lado sai de cada parede (as de fora saem para o meio)
+const DIST_ESPIAR = 1.85;
+const VEL_CORRIDA = 6.5, VEL_ESPIAR = 7.5;
+const ALTURA = { p: 1.35, n: 1.65, b: 1.8, r: 1.6, q: 1.95, k: 2.1 };
+const COR_PECA = { brancas: 0xf1e8d4, pretas: 0x2c2c38 };
+const COR_DETALHE = { brancas: 0xd9a531, pretas: 0x8e6cf0 };
+const COR_PAREDE = 0x6c6f86;
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
+const oposta = (c) => (c === "brancas" ? "pretas" : "brancas");
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ------------------------------------------------------------- som (Web Audio próprio, respeita o mudo) */
+let audioCtx = null;
+function audio() {
+  if (estaMudo()) return null;
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+/** Estampido: ruído filtrado com envelope (grave = arma pesada). */
+function somRuido({ dur = 0.15, freq = 1800, vol = 0.35, q = 0.8, atraso = 0, tipo = "lowpass" } = {}) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + atraso;
+  const n = Math.floor(a.sampleRate * dur);
+  const buf = a.createBuffer(1, n, a.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  const src = a.createBufferSource(); src.buffer = buf;
+  const f = a.createBiquadFilter(); f.type = tipo; f.frequency.value = freq; f.Q.value = q;
+  const g = a.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f).connect(g).connect(a.destination);
+  src.start(t);
+}
+function somTom(freq, dur = 0.08, vol = 0.15, tipo = "square", atraso = 0) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + atraso;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = tipo; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const SOM_ARMA = {
+  p: () => somRuido({ dur: 0.14, freq: 2600, vol: 0.32 }),
+  n: () => { somRuido({ dur: 0.32, freq: 1100, vol: 0.5 }); somRuido({ dur: 0.1, freq: 3500, vol: 0.2 }); },
+  b: () => { somRuido({ dur: 0.45, freq: 1500, vol: 0.5 }); somTom(90, 0.25, 0.25, "sine"); },
+  r: () => { somRuido({ dur: 0.5, freq: 600, vol: 0.35 }); somTom(160, 0.4, 0.12, "sawtooth"); },
+  q: () => somRuido({ dur: 0.09, freq: 2900, vol: 0.26 }),
+  k: () => { somRuido({ dur: 0.22, freq: 2000, vol: 0.45 }); somTom(140, 0.15, 0.15, "sine"); },
+};
+const somDistante = (tipo) => { // tiro do inimigo: mais abafado
+  const vol = tipo === "q" ? 0.13 : 0.2;
+  somRuido({ dur: tipo === "n" || tipo === "b" ? 0.3 : 0.12, freq: tipo === "r" ? 500 : 1300, vol });
+};
+const somExplosao = () => { somRuido({ dur: 0.9, freq: 420, vol: 0.7, q: 0.5 }); somTom(55, 0.6, 0.35, "sine"); };
+const somAcerto = (cabeca) => { somTom(cabeca ? 1650 : 1150, 0.06, 0.12, "triangle"); if (cabeca) somTom(2200, 0.08, 0.1, "triangle", 0.05); };
+const somDor = () => { somRuido({ dur: 0.18, freq: 500, vol: 0.35 }); somTom(120, 0.15, 0.12, "sine"); };
+const somRecarga = () => { somTom(700, 0.04, 0.1, "square"); somTom(500, 0.05, 0.1, "square", 0.25); somTom(900, 0.04, 0.12, "square", 0.5); };
+const somVazio = () => somTom(1800, 0.03, 0.08, "square");
+const somBip = (agudo) => somTom(agudo ? 1320 : 660, agudo ? 0.35 : 0.15, 0.18, "sine");
+
+/* ------------------------------------------------------------- modelos low-poly */
+
+/** Perfil (raio em m, altura em fração) de cada peça para o torno (LatheGeometry). */
+const PERFIS = {
+  p: [[0, 0], [0.5, 0], [0.5, 0.08], [0.36, 0.14], [0.24, 0.24], [0.17, 0.56], [0.3, 0.62], [0.18, 0.66], [0.28, 0.76], [0.29, 0.86], [0.2, 0.96], [0, 1]],
+  n: [[0, 0], [0.52, 0], [0.52, 0.07], [0.38, 0.12], [0.3, 0.2], [0.26, 0.42], [0.34, 0.46], [0, 0.46]],
+  b: [[0, 0], [0.5, 0], [0.5, 0.07], [0.34, 0.12], [0.2, 0.3], [0.16, 0.58], [0.3, 0.63], [0.17, 0.67], [0.27, 0.8], [0.18, 0.92], [0.07, 0.95], [0.1, 0.98], [0, 1]],
+  r: [[0, 0], [0.56, 0], [0.56, 0.08], [0.42, 0.14], [0.34, 0.24], [0.33, 0.72], [0.46, 0.78], [0.46, 0.9], [0, 0.9]],
+  q: [[0, 0], [0.54, 0], [0.54, 0.07], [0.38, 0.12], [0.22, 0.3], [0.17, 0.62], [0.32, 0.67], [0.19, 0.71], [0.3, 0.86], [0.34, 0.9], [0, 0.9]],
+  k: [[0, 0], [0.56, 0], [0.56, 0.07], [0.4, 0.12], [0.23, 0.3], [0.18, 0.6], [0.33, 0.65], [0.2, 0.69], [0.3, 0.82], [0.32, 0.86], [0, 0.86]],
+};
+
+function material(cor, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color: cor, roughness: 0.55, metalness: 0.08, flatShading: true, ...extra });
+}
+
+/** Arma low-poly (aponta para -z). Devolve { grupo, boca } (boca = ponto do cano, local). */
+function criarArma(tipo) {
+  const g = new THREE.Group();
+  const metal = material(tipo === "k" ? 0xd8a62a : 0x2a2d36, { metalness: tipo === "k" ? 0.7 : 0.4, roughness: 0.4 });
+  const madeira = material(0x7a4a26);
+  const caixa = (w, h, d, x, y, z, m = metal) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); g.add(me); return me; };
+  const tubo = (r, comp, x, y, z, m = metal) => {
+    const me = new THREE.Mesh(new THREE.CylinderGeometry(r, r, comp, 8), m);
+    me.rotation.x = Math.PI / 2; me.position.set(x, y, z); g.add(me); return me;
+  };
+  let boca = -0.5;
+  if (tipo === "p") { caixa(0.08, 0.1, 0.32, 0, 0, -0.12); caixa(0.07, 0.16, 0.08, 0, -0.1, 0); boca = -0.3; }
+  else if (tipo === "n") { tubo(0.035, 0.75, -0.035, 0.02, -0.35); tubo(0.035, 0.75, 0.035, 0.02, -0.35); caixa(0.12, 0.12, 0.3, 0, -0.02, 0.12, madeira); boca = -0.73; }
+  else if (tipo === "b") { tubo(0.025, 1.0, 0, 0.03, -0.45); caixa(0.09, 0.12, 0.45, 0, 0, 0.12, madeira); tubo(0.045, 0.3, 0, 0.12, -0.05); boca = -0.95; }
+  else if (tipo === "r") { tubo(0.1, 1.0, 0, 0.05, -0.2, material(0x4b5d3a)); caixa(0.06, 0.16, 0.08, 0, -0.08, 0.05); boca = -0.72; }
+  else if (tipo === "q") { caixa(0.08, 0.12, 0.6, 0, 0, -0.18); tubo(0.022, 0.25, 0, 0.02, -0.6); caixa(0.06, 0.18, 0.08, 0, -0.13, -0.15); caixa(0.07, 0.1, 0.22, 0, -0.02, 0.2); boca = -0.72; }
+  else { tubo(0.035, 0.45, 0, 0.03, -0.25); caixa(0.1, 0.12, 0.14, 0, 0, 0); caixa(0.07, 0.16, 0.08, 0, -0.12, 0.06, madeira); boca = -0.48; }
+  return { grupo: g, boca: new THREE.Vector3(0, 0.03, boca) };
+}
+
+/** Peça de xadrez com arma na "mão". Olha para -z. */
+function criarPeca(tipo, cor) {
+  const h = ALTURA[tipo];
+  const grupo = new THREE.Group();
+  const corpoMat = material(COR_PECA[cor]);
+  const detalhe = material(COR_DETALHE[cor], { metalness: 0.5, roughness: 0.35 });
+  const pontos = PERFIS[tipo].map(([r, y]) => new THREE.Vector2(r, y * h));
+  const corpo = new THREE.Mesh(new THREE.LatheGeometry(pontos, 14), corpoMat);
+  grupo.add(corpo);
+  const anel = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 6, 16), detalhe);
+  anel.rotation.x = Math.PI / 2; anel.position.y = 0.12 * h; grupo.add(anel);
+  const add = (geo, m, x, y, z) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); grupo.add(me); return me; };
+  if (tipo === "n") { // cabeça do cavalo
+    const pescoco = add(new THREE.BoxGeometry(0.42, 0.62, 0.5), corpoMat, 0, 0.62 * h, 0.05);
+    pescoco.rotation.x = 0.25;
+    const cabeca = add(new THREE.BoxGeometry(0.38, 0.32, 0.72), corpoMat, 0, 0.86 * h, -0.2);
+    cabeca.rotation.x = -0.35;
+    add(new THREE.BoxGeometry(0.1, 0.2, 0.1), corpoMat, 0.12, 1.0 * h, 0.08);
+    add(new THREE.BoxGeometry(0.1, 0.2, 0.1), corpoMat, -0.12, 1.0 * h, 0.08);
+    add(new THREE.BoxGeometry(0.08, 0.5, 0.12), detalhe, 0, 0.78 * h, 0.3); // crina
+  } else if (tipo === "r") { // ameias
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      add(new THREE.BoxGeometry(0.22, 0.18, 0.22), corpoMat, Math.cos(a) * 0.34, 0.95 * h, Math.sin(a) * 0.34);
+    }
+  } else if (tipo === "q") { // coroa
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(new THREE.SphereGeometry(0.07, 6, 4), detalhe, Math.cos(a) * 0.3, 0.95 * h, Math.sin(a) * 0.3);
+    }
+    add(new THREE.SphereGeometry(0.1, 8, 6), detalhe, 0, 0.97 * h, 0);
+  } else if (tipo === "k") { // cruz
+    add(new THREE.BoxGeometry(0.09, 0.32, 0.09), detalhe, 0, 1.0 * h, 0);
+    add(new THREE.BoxGeometry(0.28, 0.09, 0.09), detalhe, 0, 1.03 * h, 0);
+  } else if (tipo === "b") {
+    add(new THREE.SphereGeometry(0.08, 6, 4), detalhe, 0, 1.0 * h, 0);
+  }
+  // olhos (para dar vida e mostrar para onde olha)
+  const olho = new THREE.MeshBasicMaterial({ color: cor === "brancas" ? 0x1a1a24 : 0xf5f0ff });
+  const yo = (tipo === "n" ? 0.88 : tipo === "r" ? 0.8 : tipo === "p" ? 0.82 : 0.76) * h;
+  const zo = tipo === "n" ? -0.48 : -0.27;
+  add(new THREE.SphereGeometry(0.045, 6, 4), olho, 0.1, yo, zo);
+  add(new THREE.SphereGeometry(0.045, 6, 4), olho, -0.1, yo, zo);
+  // arma na mão (lado direito)
+  const arma = criarArma(tipo);
+  arma.grupo.position.set(0.42, 0.52 * h, -0.28);
+  grupo.add(arma.grupo);
+  // sombra falsa
+  const sombra = new THREE.Mesh(new THREE.CircleGeometry(0.62, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+  sombra.rotation.x = -Math.PI / 2; sombra.position.y = 0.02; grupo.add(sombra);
+  grupo.userData = { altura: h, arma, sombra };
+  return grupo;
+}
+
+/** Textura de tabuleiro para o chão. */
+function texturaXadrez() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d");
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    x.fillStyle = (i + j) % 2 ? "#3a3550" : "#a99a7c";
+    x.fillRect(i * 32, j * 32, 32, 32);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 8);
+  t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/* ================================================================== tela */
+
+export class Tiroteio {
+  /**
+   * @param {object} o
+   * @param {object} o.duelo   regras.duelo(estado): { id, atacante, a:{tipo,cor,hp,hpMax}, b:{...} }
+   * @param {string} o.lado    a cor de quem joga neste aparelho (o outro é o bot)
+   * @param {string} [o.nivel] nível do bot (IA_TPS)
+   */
+  constructor({ duelo, lado, nivel = "medio" }) {
+    this.duelo = duelo;
+    this.lado = lado;
+    this.ia = IA_TPS[nivel] || IA_TPS.medio;
+    this.vivo = false;
+  }
+
+  get aberto() { return this.vivo; }
+
+  async abrir() {
+    this.montarDom();
+    try {
+      await carregarThree();
+    } catch (e) {
+      console.error("[tiroteio] Three.js", e);
+      this.dom.querySelector(".tt-carregando").textContent = "Não foi possível carregar o 3D neste aparelho 😢";
+      await new Promise((r) => setTimeout(r, 1800));
+      return this.encerrarSemTiroteio();
+    }
+    if (!this.dom) return null; // fechado enquanto carregava
+    return new Promise((ok) => {
+      this.resolver = ok;
+      this.montarCena();
+      this.ligarControles();
+      this.vivo = true;
+      this.ultimo = performance.now();
+      this.loop = requestAnimationFrame((t) => this.quadro(t));
+      this.intro();
+    });
+  }
+
+  /** WebGL indisponível: decide no "cara ou coroa" ponderado pela vida, para a partida seguir. */
+  encerrarSemTiroteio() {
+    const d = this.duelo;
+    const chanceA = d.a.hp / (d.a.hp + d.b.hp);
+    const venceA = Math.random() < chanceA;
+    this.desmontarDom();
+    return { hpAtacante: venceA ? Math.max(1, Math.round(d.a.hp * 0.5)) : 0, hpDefensor: venceA ? 0 : Math.max(1, Math.round(d.b.hp * 0.5)) };
+  }
+
+  /** Fecha na hora (saiu da partida). A promessa de abrir() resolve com null. */
+  destruir() {
+    this.finalizar(null);
+  }
+
+  /* =========================================================== DOM / HUD */
+
+  montarDom() {
+    const d = this.duelo;
+    const eu = d.a.cor === this.lado ? d.a : d.b;
+    const ele = eu === d.a ? d.b : d.a;
+    this.fichaEu = eu; this.fichaEle = ele;
+    const arma = ARMAS[eu.tipo], armaEle = ARMAS[ele.tipo];
+    const raiz = document.createElement("div");
+    raiz.className = "tiroteio";
+    raiz.setAttribute("role", "dialog");
+    raiz.setAttribute("aria-label", "Tiroteio");
+    raiz.innerHTML = `
+      <div class="tt-canvas"></div>
+      <div class="tt-vinheta"></div>
+      <div class="tt-topo">
+        <div class="tt-vida eu"><span class="tt-nome">${esc(nomeUnidade(eu.tipo, eu.cor))} <small>(você)</small></span><i><b></b></i><em></em></div>
+        <div class="tt-tempo">${RT.TEMPO}</div>
+        <div class="tt-vida ele"><span class="tt-nome">${esc(nomeUnidade(ele.tipo, ele.cor))} <small>${armaEle.icone} ${esc(armaEle.nome)}</small></span><i><b></b></i><em></em></div>
+      </div>
+      <div class="tt-mira"><i></i><i></i><i></i><i></i></div>
+      <div class="tt-marca"></div>
+      <div class="tt-numeros"></div>
+      <div class="tt-aviso" hidden></div>
+      <div class="tt-controles">
+        <div class="tt-esquerda">
+          <button class="tt-btn tt-mirar" data-acao="mirar">🎯<span>MIRAR</span></button>
+          <div class="tt-paredes">
+            <button class="tt-btn tt-parede" data-parede="0" aria-label="Parede da esquerda">◀</button>
+            <button class="tt-btn tt-parede" data-parede="1" aria-label="Parede do meio">●</button>
+            <button class="tt-btn tt-parede" data-parede="2" aria-label="Parede da direita">▶</button>
+          </div>
+        </div>
+        <div class="tt-direita">
+          <div class="tt-municao"><b></b><small>${arma.icone} ${esc(arma.nome)}</small></div>
+          <button class="tt-btn tt-recarregar" data-acao="recarregar" aria-label="Recarregar">🔄</button>
+          <button class="tt-btn tt-atirar" data-acao="atirar">💥<span>ATIRAR</span></button>
+        </div>
+      </div>
+      <p class="tt-dica">A/S/D ou ←/→: paredes · Espaço ou botão direito: mirar · Clique: atirar · R: recarregar</p>
+      <div class="tt-intro">
+        <small>🔫 TIROTEIO</small>
+        <div class="tt-versus">
+          <div><b>${esc(nomeUnidade(eu.tipo, eu.cor))}</b><span>${arma.icone} ${esc(arma.nome)}</span></div>
+          <em>VS</em>
+          <div><b>${esc(nomeUnidade(ele.tipo, ele.cor))}</b><span>${armaEle.icone} ${esc(armaEle.nome)}</span></div>
+        </div>
+        <p class="tt-contagem"></p>
+        <p class="tt-carregando">Carregando a arena…</p>
+      </div>
+      <div class="tt-final" hidden></div>`;
+    document.body.appendChild(raiz);
+    document.body.classList.add("em-batalha", "em-tiroteio");
+    this.dom = raiz;
+    pararMusica(300);
+    tocarBatalha(d.a.tipo === "k" || d.b.tipo === "k" ? "real" : "normal");
+  }
+
+  desmontarDom() {
+    this.dom?.remove();
+    this.dom = null;
+    document.body.classList.remove("em-batalha", "em-tiroteio");
+  }
+
+  $(sel) { return this.dom.querySelector(sel); }
+
+  /* =========================================================== cena */
+
+  montarCena() {
+    const leve = document.documentElement.classList.contains("leve");
+    const celular = matchMedia("(pointer: coarse)").matches;
+    const renderer = new THREE.WebGLRenderer({ antialias: !celular && !leve, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, leve ? 1 : celular ? 1.5 : 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.$(".tt-canvas").appendChild(renderer.domElement);
+    this.renderer = renderer;
+
+    const cena = new THREE.Scene();
+    cena.background = new THREE.Color(0x1b1a33);
+    cena.fog = new THREE.Fog(0x1b1a33, 22, 60);
+    this.cena = cena;
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.05, 120);
+    cena.add(this.camera);
+
+    cena.add(new THREE.HemisphereLight(0xb9c4ff, 0x3a2d22, 1.4));
+    const sol = new THREE.DirectionalLight(0xffe2b8, 2.2);
+    sol.position.set(6, 14, 4);
+    cena.add(sol);
+
+    // chão de tabuleiro + borda escura
+    const chao = new THREE.Mesh(new THREE.PlaneGeometry(24, 32), new THREE.MeshStandardMaterial({ map: texturaXadrez(), roughness: 0.9 }));
+    chao.rotation.x = -Math.PI / 2;
+    cena.add(chao);
+    const fora = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x15142a, roughness: 1 }));
+    fora.rotation.x = -Math.PI / 2; fora.position.y = -0.02;
+    cena.add(fora);
+    this.chao = chao;
+
+    // colunas e pedras de enfeite (dão profundidade)
+    const pedra = material(0x4d4f66);
+    for (let i = 0; i < 10; i++) {
+      const lado = i % 2 ? 1 : -1;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, rnd(3, 6), 7), pedra);
+      col.position.set(lado * rnd(13, 17), 1.5, rnd(-18, 18));
+      cena.add(col);
+    }
+    // estrelas
+    const pos = [];
+    for (let i = 0; i < 260; i++) {
+      const a = Math.random() * Math.PI * 2, e = rnd(0.15, 1.2), r = 80;
+      pos.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r);
+    }
+    const gEst = new THREE.BufferGeometry(); gEst.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    cena.add(new THREE.Points(gEst, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, fog: false })));
+
+    // paredes: 3 de cada lado
+    this.paredes = [];
+    for (const lado of [1, -1]) {
+      XS.forEach((x, i) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(PAREDE.larg, PAREDE.alt, PAREDE.prof), material(COR_PAREDE));
+        m.position.set(x, PAREDE.alt / 2, lado * Z_PAREDE);
+        // faixa de cima (cor do time)
+        const topo = new THREE.Mesh(new THREE.BoxGeometry(PAREDE.larg + 0.1, 0.16, PAREDE.prof + 0.1),
+          material(lado === 1 ? COR_DETALHE[this.lado] : COR_DETALHE[oposta(this.lado)], { metalness: 0.4 }));
+        topo.position.y = PAREDE.alt / 2;
+        m.add(topo);
+        cena.add(m);
+        const p = { mesh: m, lado, i, vida: RT.PAREDE_VIDA, x };
+        m.userData.parede = p;
+        this.paredes.push(p);
+      });
+    }
+
+    // os dois combatentes
+    const novo = (ficha, meu) => {
+      const mesh = criarPeca(ficha.tipo, ficha.cor);
+      const z = meu ? Z_PAREDE + ATRAS : -(Z_PAREDE + ATRAS);
+      const parede = 1;
+      mesh.position.set(XS[parede], 0, z);
+      if (!meu) mesh.rotation.y = Math.PI;
+      cena.add(mesh);
+      const arma = ARMAS[ficha.tipo];
+      const c = {
+        ficha, meu, mesh, arma, tipo: ficha.tipo, cor: ficha.cor,
+        hp: ficha.hp, hpMax: ficha.hpMax, altura: mesh.userData.altura,
+        parede, x: XS[parede], z, lado: meu ? 1 : -1,
+        correndo: false, espiar: false, progresso: 0, // 0 = no cover, 1 = todo para fora
+        municao: arma.pente, recarregando: 0, espera: 0, caiu: 0,
+      };
+      mesh.traverse((o) => { o.userData.dono = c; });
+      return c;
+    };
+    this.eu = novo(this.fichaEu, true);
+    this.ele = novo(this.fichaEle, false);
+    this.hpTela = { eu: this.eu.hp, ele: this.ele.hp };
+
+    // marcador em cima do inimigo (aparece por cima das paredes: você sabe onde ele está)
+    const marca = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0),
+      new THREE.MeshBasicMaterial({ color: 0xff4d6d, depthTest: false, transparent: true, opacity: 0.9 }));
+    marca.scale.y = 1.4;
+    marca.renderOrder = 10;
+    cena.add(marca);
+    this.marcaInimigo = marca;
+
+    // arma em primeira pessoa (presa na câmera)
+    const vm = criarArma(this.eu.tipo);
+    vm.grupo.scale.setScalar(1.25);
+    vm.grupo.position.set(0.24, -0.24, -0.5);
+    vm.grupo.visible = false;
+    this.camera.add(vm.grupo);
+    this.viewmodel = vm;
+    this.coice = 0;
+
+    // estado do jogo
+    this.raycaster = new THREE.Raycaster();
+    this.tempo = RT.TEMPO;
+    this.fase = "intro";   // intro → luta → fim
+    this.yaw = 0; this.pitch = 0; this.baseAlvo = new THREE.Vector3();
+    this.fp = 0;           // 0 = terceira pessoa, 1 = primeira pessoa
+    this.atirando = false;
+    this.travaMira = false;
+    this.efeitos = [];     // traçantes, clarões, foguetes, partículas
+    this.tremor = 0;
+    this.botEstado = { modo: "cover", t: rnd(...this.ia.cover) * 0.6, viuDesde: null, danoNoEspiar: 0, alvoX: 0 };
+    this.redimensionar();
+    this.atualizarHud(true);
+    this.posicionarCamera(1);
+  }
+
+  redimensionar = () => {
+    if (!this.renderer) return;
+    const caixa = this.$(".tt-canvas");
+    const w = caixa.clientWidth || innerWidth, h = caixa.clientHeight || innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  };
+
+  /** FOV vertical para manter ~72° de visão na horizontal (celular em pé enxerga bem). */
+  fovPara(zoom = 1) {
+    const hfov = (72 * Math.PI) / 180;
+    const v = 2 * Math.atan(Math.tan(hfov / 2) / this.camera.aspect);
+    return limitar((v * 180) / Math.PI, 50, 88) / zoom;
+  }
+
+  /* =========================================================== controles */
+
+  ligarControles() {
+    const raiz = this.dom;
+    this.ptrArrasto = null;
+    const botao = (sel, fn) => raiz.querySelectorAll(sel).forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); fn(e, b); }));
+
+    botao(".tt-parede", (_e, b) => this.mudarParede(this.eu, +b.dataset.parede));
+    botao(".tt-recarregar", () => this.recarregar(this.eu));
+
+    // MIRAR: segurar = mira enquanto segura; toque rápido = trava a mira (toca de novo para soltar)
+    const mirar = raiz.querySelector(".tt-mirar");
+    mirar.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      mirar.setPointerCapture?.(e.pointerId);
+      this.mirarDesde = performance.now();
+      if (this.travaMira) { this.travaMira = false; this.soltarMira(); this.mirarDesde = 0; return; }
+      this.entrarMira();
+    });
+    const soltarMirar = () => {
+      if (!this.mirarDesde) return;
+      const rapido = performance.now() - this.mirarDesde < 220;
+      this.mirarDesde = 0;
+      if (rapido) { this.travaMira = true; return; }
+      this.soltarMira();
+    };
+    mirar.addEventListener("pointerup", soltarMirar);
+    mirar.addEventListener("pointercancel", soltarMirar);
+
+    // ATIRAR: segurar atira (automática repete); arrastar em cima dele também mira
+    const atirar = raiz.querySelector(".tt-atirar");
+    atirar.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      atirar.setPointerCapture?.(e.pointerId);
+      this.ptrArrasto = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      this.apertarGatilho();
+    });
+    const soltarAtirar = (e) => {
+      if (this.ptrArrasto?.id === e.pointerId) this.ptrArrasto = null;
+      this.soltarGatilho();
+    };
+    atirar.addEventListener("pointerup", soltarAtirar);
+    atirar.addEventListener("pointercancel", soltarAtirar);
+
+    // arrastar em qualquer lugar da tela = mirar; mouse: botão direito mira, esquerdo atira
+    const tela = this.$(".tt-canvas");
+    tela.addEventListener("contextmenu", (e) => e.preventDefault());
+    tela.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse") {
+        if (e.button === 2) { this.entrarMira(); this.mouseMira = true; this.travarPonteiro(); }
+        else if (e.button === 0) {
+          if (!this.eu.espiar) this.travarPonteiro();
+          this.apertarGatilho();
+        }
+        return;
+      }
+      if (!this.ptrArrasto) this.ptrArrasto = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    });
+    this.onMove = (e) => {
+      if (e.pointerType === "mouse") {
+        if (!this.eu.espiar) return;
+        const dx = document.pointerLockElement ? e.movementX : e.movementX || 0;
+        const dy = document.pointerLockElement ? e.movementY : e.movementY || 0;
+        this.girarMira(dx, dy, 0.0024);
+        return;
+      }
+      const p = this.ptrArrasto;
+      if (!p || p.id !== e.pointerId) return;
+      this.girarMira(e.clientX - p.x, e.clientY - p.y, 0.0052);
+      p.x = e.clientX; p.y = e.clientY;
+    };
+    this.onUp = (e) => {
+      if (e.pointerType === "mouse") {
+        if (e.button === 2 && this.mouseMira) { this.mouseMira = false; this.soltarMira(); this.soltarPonteiro(); }
+        if (e.button === 0) this.soltarGatilho();
+        return;
+      }
+      if (this.ptrArrasto?.id === e.pointerId) this.ptrArrasto = null;
+    };
+    addEventListener("pointermove", this.onMove);
+    addEventListener("pointerup", this.onUp);
+    addEventListener("pointercancel", this.onUp);
+
+    this.onKey = (e) => {
+      if (e.repeat && e.type === "keydown") return;
+      const desce = e.type === "keydown";
+      const k = e.code;
+      if (desce && (k === "KeyA" || k === "ArrowLeft")) this.mudarParede(this.eu, this.eu.parede - 1);
+      else if (desce && (k === "KeyD" || k === "ArrowRight")) this.mudarParede(this.eu, this.eu.parede + 1);
+      else if (desce && k === "KeyS") this.mudarParede(this.eu, 1);
+      else if (desce && ["Digit1", "Digit2", "Digit3"].includes(k)) this.mudarParede(this.eu, +k.slice(-1) - 1);
+      else if (desce && k === "KeyR") this.recarregar(this.eu);
+      else if (k === "Space") { e.preventDefault(); if (desce) this.entrarMira(); else this.soltarMira(); }
+      else if (k === "KeyF" || k === "Enter") { if (desce) this.apertarGatilho(); else this.soltarGatilho(); }
+      else return;
+      e.preventDefault();
+    };
+    addEventListener("keydown", this.onKey);
+    addEventListener("keyup", this.onKey);
+    addEventListener("resize", this.redimensionar);
+    this.onVisivel = () => { this.ultimo = performance.now(); };
+    document.addEventListener("visibilitychange", this.onVisivel);
+  }
+
+  desligarControles() {
+    removeEventListener("pointermove", this.onMove);
+    removeEventListener("pointerup", this.onUp);
+    removeEventListener("pointercancel", this.onUp);
+    removeEventListener("keydown", this.onKey);
+    removeEventListener("keyup", this.onKey);
+    removeEventListener("resize", this.redimensionar);
+    document.removeEventListener("visibilitychange", this.onVisivel);
+    this.soltarPonteiro();
+  }
+
+  travarPonteiro() {
+    try { this.renderer?.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch { /* sem pointer lock */ }
+  }
+  soltarPonteiro() {
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  }
+
+  /**
+   * Apertou atirar. Se ainda estava no cover, sai sozinho (mira "pelo tiro"):
+   * o disparo fica pendente até a peça estar fora o bastante, e depois de
+   * atirar ela volta para o cover (a não ser que esteja segurando MIRAR).
+   */
+  apertarGatilho() {
+    if (this.fase !== "luta") return;
+    if (!this.eu.espiar) this.entrarMira(true);
+    this.atirando = true;
+    if (this.podeAtirar(this.eu)) this.tentarAtirar();
+    else if (this.eu.municao > 0 && this.eu.recarregando <= 0) this.tiroPendente = true;
+    else this.tentarAtirar(); // sem bala: clique vazio + recarrega
+  }
+  soltarGatilho() {
+    this.atirando = false;
+    if (!this.tiroPendente) this.voltarDoTiro();
+  }
+  /** Quem saiu do cover só para atirar volta depois do disparo. */
+  voltarDoTiro() {
+    if (!this.miraPeloTiro || this.atirando) return;
+    this.miraPeloTiro = false;
+    if (this.travaMira || this.mirarDesde || this.mouseMira) return;
+    setTimeout(() => {
+      if (this.vivo && !this.atirando && !this.travaMira && !this.mirarDesde && !this.mouseMira && !this.miraPeloTiro) { this.soltarMira(); this.soltarPonteiro(); }
+    }, 280);
+  }
+
+  /** Começa a mirar: sai do cover. pelotiro = entrou porque apertou atirar direto. */
+  entrarMira(peloTiro = false) {
+    if (this.fase !== "luta" || this.eu.correndo) return;
+    if (peloTiro) this.miraPeloTiro = true;
+    if (this.eu.espiar) return;
+    this.eu.espiar = true;
+    // a mira começa apontada para onde o inimigo está (ajuda no celular)
+    this.baseAlvo.set(this.ele.x, this.ele.altura * 0.65, this.ele.z);
+    this.yaw = 0; this.pitch = 0;
+  }
+  soltarMira() {
+    this.eu.espiar = false;
+    this.travaMira = false;
+    this.atirando = false;
+    this.tiroPendente = false;
+    this.miraPeloTiro = false;
+  }
+
+  girarMira(dx, dy, sens) {
+    if (!this.eu.espiar) return;
+    const z = this.eu.arma.zoom;
+    this.yaw = limitar(this.yaw - (dx * sens) / z, -0.75, 0.75);
+    this.pitch = limitar(this.pitch - (dy * sens) / z, -0.4, 0.45);
+  }
+
+  mudarParede(c, i) {
+    if (this.fase === "fim" || c.caiu) return;
+    i = limitar(i, 0, 2);
+    if (i === c.parede && !c.correndo) return;
+    c.parede = i;
+    c.correndo = true;
+    c.espiar = false;
+    if (c.meu) { this.travaMira = false; this.atirando = false; }
+    this.atualizarHud();
+  }
+
+  recarregar(c) {
+    if (c.recarregando > 0 || c.municao === c.arma.pente) return;
+    c.recarregando = c.arma.recarga;
+    if (c.meu) { somRecarga(); this.atualizarHud(); }
+  }
+
+  /* =========================================================== tiros */
+
+  /** Pode atirar: fora do cover o suficiente, com bala e sem esperar a cadência. */
+  podeAtirar(c) {
+    return this.fase === "luta" && !c.caiu && c.espiar && c.progresso > 0.82 && c.recarregando <= 0 && c.espera <= 0 && c.municao > 0;
+  }
+
+  tentarAtirar() {
+    const c = this.eu;
+    if (this.fase !== "luta") return;
+    if (c.municao <= 0 && c.recarregando <= 0) { somVazio(); this.recarregar(c); return; }
+    if (!this.podeAtirar(c)) return;
+    c.espera = c.arma.cadencia;
+    c.municao--;
+    this.coice = 1;
+    this.tremor = Math.max(this.tremor, c.tipo === "r" || c.tipo === "b" ? 0.5 : 0.18);
+    SOM_ARMA[c.tipo]();
+    const origem = new THREE.Vector3();
+    this.camera.getWorldPosition(origem);
+    const frente = new THREE.Vector3();
+    this.camera.getWorldDirection(frente);
+    const boca = this.viewmodel.grupo.localToWorld(this.viewmodel.boca.clone());
+    this.clarao(boca, true);
+    if (c.arma.foguete) {
+      this.lancarFoguete(c, boca, frente);
+    } else {
+      let acertos = 0, cabeca = false, dano = 0;
+      for (let i = 0; i < c.arma.tiros; i++) {
+        const dir = this.espalhar(frente, c.arma.dispersao);
+        const hit = this.raio(origem, dir, c);
+        const fim = hit ? hit.point : origem.clone().addScaledVector(dir, 60);
+        this.tracante(boca, fim, 0xfff1a8);
+        if (hit?.dono === this.ele) {
+          const cab = hit.point.y > this.ele.altura * 0.74;
+          cabeca ||= cab;
+          dano += c.arma.dano * (cab ? RT.CABECA_MULT : 1);
+          acertos++;
+        } else if (hit) this.faisca(hit.point);
+      }
+      if (acertos) this.ferir(this.ele, dano, cabeca, c);
+    }
+    if (c.municao === 0) setTimeout(() => this.vivo && this.recarregar(c), 250);
+    this.atualizarHud();
+  }
+
+  espalhar(dir, abertura) {
+    if (!abertura) return dir.clone();
+    const d = dir.clone();
+    const eixo1 = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0)).normalize();
+    const eixo2 = new THREE.Vector3().crossVectors(eixo1, d).normalize();
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * abertura;
+    return d.addScaledVector(eixo1, Math.cos(a) * r).addScaledVector(eixo2, Math.sin(a) * r).normalize();
+  }
+
+  /** Raio contra paredes (de pé) e o inimigo de quem atira. Devolve { point, dono?, parede? } ou null. */
+  raio(origem, dir, atirador, distMax = 80) {
+    const alvos = this.paredes.filter((p) => p.vida > 0).map((p) => p.mesh);
+    const outro = atirador === this.eu ? this.ele : this.eu;
+    if (!outro.caiu) alvos.push(outro.mesh);
+    this.raycaster.set(origem, dir);
+    this.raycaster.far = distMax;
+    const hits = this.raycaster.intersectObjects(alvos, true);
+    for (const h of hits) {
+      if (h.object === outro.mesh.userData.sombra) continue;
+      let o = h.object, parede = null;
+      while (o && !parede && !o.userData.dono) { parede = o.userData.parede || null; o = o.parent; }
+      if (parede) return { point: h.point, parede };
+      if (h.object.userData.dono) return { point: h.point, dono: h.object.userData.dono };
+    }
+    return null;
+  }
+
+  /** O alvo está visível para quem atira (linha de visão até peito ou cabeça)? */
+  enxerga(de, para) {
+    const olho = new THREE.Vector3(de.x, de.altura * 0.85, de.z);
+    for (const f of [0.55, 0.85]) {
+      const ponto = new THREE.Vector3(para.x, para.altura * f, para.z);
+      const dir = ponto.clone().sub(olho);
+      const dist = dir.length();
+      const hit = this.raio(olho, dir.normalize(), de, dist + 1);
+      if (hit?.dono === para) return true;
+    }
+    return false;
+  }
+
+  lancarFoguete(c, origem, dir) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.4, 6), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
+    m.position.copy(origem);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    this.cena.add(m);
+    this.efeitos.push({ tipo: "foguete", m, dir: dir.clone(), vel: c.arma.foguete.velocidade, atirador: c, vida: 4, rastro: 0 });
+  }
+
+  explodir(ponto, atirador, paredeAtingida, alvoDireto) {
+    somExplosao();
+    this.tremor = Math.max(this.tremor, atirador.meu ? 0.45 : 0.8);
+    // bola de fogo
+    const bola = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true }));
+    bola.position.copy(ponto);
+    this.cena.add(bola);
+    this.efeitos.push({ tipo: "bola", m: bola, t: 0, dur: 0.45 });
+    for (let i = 0; i < 14; i++) this.faisca(ponto, 0xff8a3d, 1.6);
+    const raio = atirador.arma.foguete.raio;
+    const alvo = atirador === this.eu ? this.ele : this.eu;
+    if (paredeAtingida) {
+      paredeAtingida.vida -= RT.DANO_FOGUETE_PAREDE;
+      this.danificarParede(paredeAtingida);
+    }
+    if (alvo.caiu) return;
+    const centro = new THREE.Vector3(alvo.x, alvo.altura * 0.5, alvo.z);
+    const dist = alvoDireto ? 0 : centro.distanceTo(ponto);
+    if (dist > raio) return;
+    let dano = atirador.arma.dano * (alvoDireto ? 1 : 1 - (dist / raio) * 0.6);
+    if (paredeAtingida && !alvoDireto) dano *= RT.EXPLOSAO_ATRAS_PAREDE;
+    this.ferir(alvo, dano, false, atirador);
+  }
+
+  danificarParede(p) {
+    if (p.vida <= 0) {
+      // desmorona em pedaços
+      const pos = p.mesh.position.clone();
+      this.cena.remove(p.mesh);
+      for (let i = 0; i < 10; i++) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(rnd(0.3, 0.7), rnd(0.3, 0.6), rnd(0.3, 0.5)), material(COR_PAREDE));
+        b.position.set(pos.x + rnd(-1, 1), rnd(0.3, 2), pos.z + rnd(-0.3, 0.3));
+        this.cena.add(b);
+        this.efeitos.push({ tipo: "entulho", m: b, v: new THREE.Vector3(rnd(-3, 3), rnd(2, 6), rnd(-3, 3)), t: 0, dur: 1.4 });
+      }
+      if (p.lado === 1) this.avisar("Sua parede caiu! Troque de cover", 1600);
+      this.atualizarHud();
+    } else {
+      p.mesh.material = material(0x50526a);
+      p.mesh.scale.y = 0.86;
+      p.mesh.position.y = (PAREDE.alt * 0.86) / 2;
+    }
+  }
+
+  ferir(alvo, dano, cabeca, atirador) {
+    if (alvo.caiu || this.fase !== "luta") return;
+    dano = Math.max(1, Math.round(dano));
+    alvo.hp = Math.max(0, alvo.hp - dano);
+    if (alvo.meu) {
+      somDor();
+      this.tremor = Math.max(this.tremor, 0.35);
+      this.dom.classList.remove("doeu"); void this.dom.offsetWidth; this.dom.classList.add("doeu");
+    } else {
+      somAcerto(cabeca);
+      this.marcarAcerto(cabeca);
+      this.numero(alvo, dano, cabeca);
+      this.botEstado.danoNoEspiar += dano;
+    }
+    this.atualizarHud();
+    if (alvo.hp <= 0) this.terminar(atirador === this.eu ? "eu" : "ele", cabeca ? "Tiro na cabeça!" : null);
+  }
+
+  /* =========================================================== efeitos */
+
+  /** Rastro do tiro: um bastão fino e brilhante do cano até onde bateu. */
+  tracante(de, ate, cor) {
+    const dir = ate.clone().sub(de);
+    const comp = dir.length();
+    if (comp < 0.05) return;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, comp, 4, 1, true),
+      new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: 0.95, depthWrite: false }));
+    m.position.copy(de).addScaledVector(dir, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    this.cena.add(m);
+    this.efeitos.push({ tipo: "linha", m, t: 0, dur: 0.1 });
+  }
+
+  clarao(ponto, meu) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(meu ? 0.08 : 0.16, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true }));
+    m.position.copy(ponto);
+    this.cena.add(m);
+    this.efeitos.push({ tipo: "bola", m, t: 0, dur: 0.06 });
+  }
+
+  faisca(ponto, cor = 0xffe7a0, forca = 1) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: cor }));
+    m.position.copy(ponto);
+    this.cena.add(m);
+    this.efeitos.push({ tipo: "entulho", m, v: new THREE.Vector3(rnd(-2, 2), rnd(1, 3.5), rnd(-2, 2)).multiplyScalar(forca), t: 0, dur: 0.4 });
+  }
+
+  marcarAcerto(cabeca) {
+    const m = this.$(".tt-marca");
+    m.className = `tt-marca ${cabeca ? "cabeca" : ""}`;
+    void m.offsetWidth;
+    m.classList.add("ativa");
+  }
+
+  numero(alvo, dano, cabeca) {
+    const v = new THREE.Vector3(alvo.x + rnd(-0.3, 0.3), alvo.altura + 0.2, alvo.z).project(this.camera);
+    if (v.z > 1) return;
+    const el = document.createElement("b");
+    el.className = cabeca ? "cabeca" : "";
+    el.textContent = cabeca ? `${dano}!` : dano;
+    el.style.left = `${(v.x * 0.5 + 0.5) * 100}%`;
+    el.style.top = `${(-v.y * 0.5 + 0.5) * 100}%`;
+    this.$(".tt-numeros").appendChild(el);
+    setTimeout(() => el.remove(), 900);
+  }
+
+  avisar(texto, ms = 1200) {
+    const a = this.$(".tt-aviso");
+    a.textContent = texto;
+    a.hidden = false;
+    clearTimeout(this.timerAviso);
+    this.timerAviso = setTimeout(() => { if (this.dom) a.hidden = true; }, ms);
+  }
+
+  /* =========================================================== HUD */
+
+  atualizarHud(inicio = false) {
+    if (!this.dom) return;
+    const barra = (sel, c) => {
+      const el = this.$(sel);
+      el.querySelector("b").style.width = `${(c.hp / c.hpMax) * 100}%`;
+      el.querySelector("em").textContent = `${Math.ceil(c.hp)}/${c.hpMax}`;
+      el.classList.toggle("baixa", c.hp / c.hpMax < 0.3);
+    };
+    barra(".tt-vida.eu", this.eu);
+    barra(".tt-vida.ele", this.ele);
+    const c = this.eu;
+    this.$(".tt-municao b").textContent = c.recarregando > 0 ? "…" : `${c.municao}/${c.arma.pente}`;
+    this.$(".tt-municao").classList.toggle("vazio", c.municao === 0);
+    this.dom.querySelectorAll(".tt-parede").forEach((b) => {
+      const i = +b.dataset.parede;
+      b.classList.toggle("ativa", i === c.parede);
+      b.classList.toggle("quebrada", this.paredes.find((p) => p.lado === 1 && p.i === i).vida <= 0);
+    });
+    if (inicio) this.dom.classList.add(`arma-${c.tipo}`);
+  }
+
+  /* =========================================================== loop */
+
+  quadro(agora) {
+    if (!this.vivo) return;
+    this.loop = requestAnimationFrame((t) => this.quadro(t));
+    const real = Math.min(0.25, (agora - this.ultimo) / 1000); // relógio do duelo: tempo de verdade
+    const dt = Math.min(0.05, real);                            // física: passos pequenos
+    this.ultimo = agora;
+    if (document.hidden) return;
+
+    this.moverCombatente(this.eu, dt);
+    this.moverCombatente(this.ele, dt);
+    const mi = this.marcaInimigo;
+    mi.position.set(this.ele.x, PAREDE.alt + 0.7 + Math.sin(agora / 250) * 0.12, this.ele.z);
+    mi.rotation.y += dt * 3;
+    mi.visible = !this.ele.caiu && this.fase !== "fim";
+    if (this.fase === "luta") {
+      this.tempo -= real;
+      const seg = Math.max(0, Math.ceil(this.tempo));
+      const el = this.$(".tt-tempo");
+      if (el.textContent !== String(seg)) {
+        el.textContent = seg;
+        el.classList.toggle("acabando", seg <= 10);
+        if (seg <= 5 && seg > 0) somBip(false);
+      }
+      if (this.tempo <= 0) this.tempoEsgotado();
+      if (this.tiroPendente && this.podeAtirar(this.eu)) {
+        this.tiroPendente = false;
+        this.tentarAtirar();
+        if (!this.atirando) this.voltarDoTiro();
+      } else if (this.atirando && this.eu.espera <= 0 && this.podeAtirar(this.eu)) this.tentarAtirar();
+      if (this.tiroPendente && (!this.eu.espiar || this.eu.correndo)) this.tiroPendente = false;
+      this.pensarBot(dt);
+    }
+    this.atualizarEfeitos(dt);
+    this.posicionarCamera(dt);
+    this.renderer.render(this.cena, this.camera);
+  }
+
+  moverCombatente(c, dt) {
+    if (c.caiu) {
+      c.caiu = Math.min(1, c.caiu + dt * 2.2);
+      c.mesh.rotation.x = (c.meu ? 1 : -1) * c.caiu * 1.45;
+      c.mesh.position.y = -c.caiu * 0.1;
+      return;
+    }
+    if (c.espera > 0) c.espera -= dt;
+    if (c.recarregando > 0) {
+      c.recarregando -= dt;
+      if (c.recarregando <= 0) { c.municao = c.arma.pente; if (c.meu) this.atualizarHud(); }
+    }
+    const base = XS[c.parede];
+    const alvoX = c.espiar && !c.correndo ? base + ESPIAR[c.parede] * DIST_ESPIAR : base;
+    const vel = c.correndo ? VEL_CORRIDA : VEL_ESPIAR;
+    const dx = alvoX - c.x;
+    const passo = Math.sign(dx) * Math.min(Math.abs(dx), vel * dt);
+    c.x += passo;
+    if (c.correndo && Math.abs(alvoX - c.x) < 0.02) { c.correndo = false; if (c.meu) this.atualizarHud(); }
+    c.progresso = c.correndo ? 1 : limitar(Math.abs(c.x - base) / DIST_ESPIAR, 0, 1);
+    c.mesh.position.x = c.x;
+    // balanço ao correr / inclinação ao espiar
+    const t = performance.now() / 1000;
+    c.mesh.position.y = c.correndo ? Math.abs(Math.sin(t * 14)) * 0.12 : 0;
+    const inclina = c.correndo ? -Math.sign(dx || 1) * 0.12 : 0;
+    c.mesh.rotation.z += (inclina * (c.meu ? 1 : -1) - c.mesh.rotation.z) * Math.min(1, dt * 10);
+    // vira o corpo para o inimigo quando está fora do cover
+    const outro = c === this.eu ? this.ele : this.eu;
+    const ang = Math.atan2(outro.x - c.x, Math.abs(outro.z - c.z)) * (c.progresso > 0.3 ? 1 : 0);
+    const alvoRot = (c.meu ? 0 : Math.PI) - ang * (c.meu ? 1 : -1);
+    c.mesh.rotation.y += (alvoRot - c.mesh.rotation.y) * Math.min(1, dt * 8);
+  }
+
+  posicionarCamera(dt) {
+    const c = this.eu;
+    const querFp = c.espiar && !c.correndo && c.progresso > 0.55 && this.fase !== "fim";
+    this.fp += ((querFp ? 1 : 0) - this.fp) * Math.min(1, dt * 12);
+    const cam = this.camera;
+    // terceira pessoa: atrás e acima do ombro, olhando para o lado do inimigo
+    // alto o bastante para ver por cima da própria parede as paredes do inimigo
+    const tp = new THREE.Vector3(c.x * 0.85 + 1.3, 5.2, c.z + 6);
+    const olharTp = new THREE.Vector3(c.x * 0.3, 0, -3);
+    // primeira pessoa: nos "olhos" da peça
+    const fp = new THREE.Vector3(c.x, c.altura * 0.86, c.z - 0.25);
+    const dirFp = this.baseAlvo.clone().sub(fp).normalize();
+    // aplica o giro do dedo/mouse
+    const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    dirFp.applyQuaternion(yawQ);
+    const lado = new THREE.Vector3().crossVectors(dirFp, new THREE.Vector3(0, 1, 0)).normalize();
+    dirFp.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(lado, this.pitch)).normalize();
+    const olharFp = fp.clone().add(dirFp);
+
+    const k = this.fp;
+    cam.position.lerpVectors(tp, fp, k);
+    const olhar = new THREE.Vector3().lerpVectors(olharTp, olharFp, k);
+    cam.lookAt(olhar);
+    if (this.tremor > 0) {
+      cam.position.x += rnd(-1, 1) * this.tremor * 0.08;
+      cam.position.y += rnd(-1, 1) * this.tremor * 0.08;
+      cam.rotation.z += rnd(-1, 1) * this.tremor * 0.02;
+      this.tremor = Math.max(0, this.tremor - dt * 2.5);
+    }
+    const fov = this.fovPara(1 + (c.arma.zoom - 1) * k);
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    c.mesh.visible = k < 0.6;
+    this.viewmodel.grupo.visible = k > 0.6;
+    this.coice = Math.max(0, this.coice - dt * 8);
+    this.viewmodel.grupo.position.set(0.24, -0.24 - this.coice * 0.03, -0.5 + this.coice * 0.09);
+    this.viewmodel.grupo.rotation.x = this.coice * 0.18;
+    this.dom.classList.toggle("mirando", k > 0.6);
+    this.dom.classList.toggle("zoom", k > 0.6 && c.arma.zoom > 3);
+    this.dom.classList.toggle("exposto", c.progresso > 0.4 || c.correndo);
+  }
+
+  atualizarEfeitos(dt) {
+    const fica = [];
+    for (const e of this.efeitos) {
+      if (e.tipo === "foguete") {
+        const passo = e.vel * dt;
+        const hit = this.raio(e.m.position, e.dir, e.atirador, passo + 0.1);
+        const chao = e.m.position.y + e.dir.y * passo <= 0.05;
+        if (hit || chao || (e.vida -= dt) <= 0) {
+          const ponto = hit ? hit.point : e.m.position.clone();
+          this.cena.remove(e.m);
+          this.explodir(ponto, e.atirador, hit?.parede || null, Boolean(hit?.dono));
+          continue;
+        }
+        e.m.position.addScaledVector(e.dir, passo);
+        if ((e.rastro -= dt) <= 0) { e.rastro = 0.03; this.faisca(e.m.position, 0xbbbbbb, 0.2); }
+        fica.push(e);
+        continue;
+      }
+      e.t += dt;
+      const k = e.t / e.dur;
+      if (k >= 1) { this.cena.remove(e.m); e.m.geometry?.dispose(); continue; }
+      if (e.tipo === "linha") e.m.material.opacity = 0.9 * (1 - k);
+      else if (e.tipo === "bola") { e.m.scale.setScalar(1 + k * 3); e.m.material.opacity = 1 - k; }
+      else if (e.tipo === "entulho") {
+        e.v.y -= 12 * dt;
+        e.m.position.addScaledVector(e.v, dt);
+        if (e.m.position.y < 0.05) { e.m.position.y = 0.05; e.v.multiplyScalar(0.4); }
+        e.m.rotation.x += dt * 5;
+      }
+      fica.push(e);
+    }
+    this.efeitos = fica;
+  }
+
+  /* =========================================================== bot */
+
+  pensarBot(dt) {
+    const b = this.ele, s = this.botEstado, ia = this.ia, eu = this.eu;
+    if (b.caiu) return;
+    s.t -= dt;
+    const paredeOk = (i) => this.paredes.find((p) => p.lado === -1 && p.i === i).vida > 0;
+    const vejo = b.progresso > 0.6 && !b.correndo && this.enxerga(b, eu);
+
+    if (s.modo === "cover") {
+      b.espiar = false;
+      if (b.municao < b.arma.pente && b.recarregando <= 0 && (b.municao === 0 || Math.random() < dt * 0.8)) this.recarregar(b);
+      // você está exposto faz tempo: ele sai mais cedo para revidar
+      if (ia.contra && eu.progresso > 0.6 && !eu.correndo) s.expostoT = (s.expostoT || 0) + dt; else s.expostoT = 0;
+      if (s.expostoT > 1.1 && s.t > 0.3) s.t = Math.min(s.t, rnd(0.15, 0.45));
+      if (!paredeOk(b.parede)) { this.botTrocar(paredeOk); return; }
+      if (s.t <= 0 && b.recarregando <= 0) {
+        if (Math.random() < ia.troca) { this.botTrocar(paredeOk); return; }
+        s.modo = "espiar"; s.t = rnd(...ia.espiar); s.danoNoEspiar = 0; s.viuDesde = null;
+        b.espiar = true;
+      }
+      return;
+    }
+    if (s.modo === "correr") {
+      if (!b.correndo) { s.modo = "cover"; s.t = rnd(0.3, 0.9); }
+      // correndo, às vezes atira para "segurar" você (sem pontaria)
+      return;
+    }
+    // espiando
+    b.espiar = true;
+    if (vejo) s.viuDesde ??= performance.now();
+    else s.viuDesde = null;
+    const reagiu = s.viuDesde && (performance.now() - s.viuDesde) / 1000 >= ia.reacao;
+    if (this.podeAtirar(b)) {
+      if (reagiu) this.botAtirar(true);
+      else if (!vejo && b.progresso > 0.9 && Math.random() < dt * 1.2 && b.arma.foguete) this.botAtirar(false); // foguete na sua parede
+      else if (!vejo && b.progresso > 0.9 && Math.random() < dt * 0.9 && !b.arma.foguete) this.botAtirar(false); // tiro de "pressão" na parede
+    }
+    const apanhou = s.danoNoEspiar > b.hpMax * 0.22;
+    if (s.t <= 0 || b.municao === 0 || apanhou) {
+      s.modo = "cover";
+      s.t = rnd(...ia.cover) * (apanhou ? 1.3 : 1);
+      b.espiar = false;
+      if (b.municao === 0) this.recarregar(b);
+    }
+  }
+
+  botTrocar(paredeOk) {
+    const b = this.ele, s = this.botEstado;
+    const opcoes = [0, 1, 2].filter((i) => i !== b.parede && paredeOk(i));
+    if (!opcoes.length) { s.modo = "espiar"; s.t = rnd(...this.ia.espiar); b.espiar = true; return; }
+    this.mudarParede(b, opcoes[Math.floor(Math.random() * opcoes.length)]);
+    s.modo = "correr";
+  }
+
+  /** O bot atira. mirando = viu você e já reagiu (pode acertar); senão é tiro na parede. */
+  botAtirar(mirando) {
+    const b = this.ele, eu = this.eu;
+    b.espera = b.arma.cadencia * rnd(1, 1.25);
+    b.municao--;
+    somDistante(b.tipo);
+    const boca = b.mesh.userData.arma.grupo.localToWorld(b.mesh.userData.arma.boca.clone());
+    this.clarao(boca, false);
+    const peito = new THREE.Vector3(eu.x, eu.altura * 0.6, eu.z);
+    if (b.arma.foguete) {
+      const erro = (1 - this.ia.precisao) * (mirando ? 2.2 : 0.6);
+      const alvo = mirando ? peito.add(new THREE.Vector3(rnd(-erro, erro), rnd(-erro * 0.4, erro * 0.4), 0))
+        : new THREE.Vector3(XS[eu.parede] + rnd(-0.5, 0.5), rnd(0.8, 2), Z_PAREDE);
+      this.lancarFoguete(b, boca, alvo.sub(boca).normalize());
+      return;
+    }
+    let dano = 0, cabeca = false;
+    for (let i = 0; i < b.arma.tiros; i++) {
+      // chance de acertar: nível × arma; correndo é mais difícil de acertar
+      let chance = this.ia.precisao * b.arma.precisaoBot * (eu.correndo ? 0.55 : 1);
+      chance = limitar(chance, 0, 0.92);
+      const acertou = mirando && Math.random() < chance;
+      if (acertou) {
+        const cab = Math.random() < this.ia.precisao * 0.22;
+        cabeca ||= cab;
+        dano += b.arma.dano * (cab ? RT.CABECA_MULT : 1);
+        if (i < 3) this.tracante(boca, peito.clone().add(new THREE.Vector3(rnd(-0.2, 0.2), rnd(-0.3, 0.4), 0)), 0xff7b7b);
+      } else if (i < 3) {
+        // erro: passa perto (ou bate na parede se você está escondido)
+        const quase = peito.clone().add(new THREE.Vector3(rnd(-1.2, 1.2), rnd(-0.6, 1.4), 0));
+        const dir = quase.clone().sub(boca).normalize();
+        const hit = this.raio(boca, dir, b);
+        const fim = hit && !hit.dono ? hit.point : quase.addScaledVector(dir, 6);
+        this.tracante(boca, fim, 0xff7b7b);
+        if (hit && !hit.dono) this.faisca(hit.point);
+        else if (mirando) somTom(rnd(2400, 3200), 0.05, 0.05, "sine"); // zunido passando perto
+      }
+    }
+    if (dano) this.ferir(eu, dano, cabeca, b);
+  }
+
+  /* =========================================================== fases */
+
+  async intro() {
+    const cont = this.$(".tt-contagem");
+    this.$(".tt-carregando").hidden = true;
+    await new Promise((r) => setTimeout(r, 1300));
+    for (const n of ["3", "2", "1"]) {
+      if (!this.vivo) return;
+      cont.textContent = n; cont.classList.remove("pulsa"); void cont.offsetWidth; cont.classList.add("pulsa");
+      somBip(false);
+      await new Promise((r) => setTimeout(r, 650));
+    }
+    if (!this.vivo) return;
+    cont.textContent = "FOGO!";
+    somBip(true);
+    this.fase = "luta";
+    this.dom.classList.add("lutando");
+    setTimeout(() => this.dom?.classList.add("sem-intro"), 500);
+    this.avisar(matchMedia("(pointer: coarse)").matches ? "Segure MIRAR para sair do cover e atirar" : "Botão direito (ou Espaço) para mirar · clique para atirar", 2600);
+  }
+
+  tempoEsgotado() {
+    const a = this.eu.hp / this.eu.hpMax, b = this.ele.hp / this.ele.hpMax;
+    // empate de vida: a defesa segura a casa
+    const souDefesa = this.eu.cor !== this.duelo.atacante;
+    const venceuEu = a > b || (a === b && souDefesa);
+    (venceuEu ? this.ele : this.eu).hp = 0;
+    this.atualizarHud();
+    this.terminar(venceuEu ? "eu" : "ele", "⏱ Acabou o tempo!");
+  }
+
+  terminar(vencedor, motivo) {
+    if (this.fase === "fim") return;
+    this.fase = "fim";
+    this.atirando = false;
+    this.eu.espiar = false;
+    this.ele.espiar = false;
+    this.soltarPonteiro();
+    const perdedor = vencedor === "eu" ? this.ele : this.eu;
+    perdedor.caiu = 0.001;
+    this.dom.classList.add("acabou");
+    const venceu = vencedor === "eu";
+    const fim = this.$(".tt-final");
+    const quem = nomeUnidade(perdedor.tipo, perdedor.cor);
+    fim.innerHTML = `<small>${esc(motivo || "")}</small><b>${venceu ? "VITÓRIA!" : "DERROTA"}</b>
+      <span>${esc(quem)} caiu!</span>`;
+    fim.className = `tt-final ${venceu ? "ganhou" : "perdeu"}`;
+    fim.hidden = false;
+    if (venceu) { somTom(523, 0.15, 0.2, "triangle"); somTom(659, 0.15, 0.2, "triangle", 0.15); somTom(784, 0.35, 0.22, "triangle", 0.3); }
+    else { somTom(330, 0.25, 0.2, "sawtooth"); somTom(247, 0.45, 0.2, "sawtooth", 0.25); }
+    const d = this.duelo;
+    const hp = (ficha) => (ficha === this.fichaEu ? this.eu.hp : this.ele.hp);
+    const resultado = { hpAtacante: Math.round(hp(d.a)), hpDefensor: Math.round(hp(d.b)) };
+    // a vida que sobrou nunca arredonda para 0 em quem ganhou
+    if (resultado.hpAtacante <= 0 && resultado.hpDefensor <= 0) resultado.hpDefensor = 1;
+    if (vencedor === "eu") resultado[this.fichaEu === d.a ? "hpAtacante" : "hpDefensor"] ||= 1;
+    else resultado[this.fichaEle === d.a ? "hpAtacante" : "hpDefensor"] ||= 1;
+    setTimeout(() => this.finalizar(resultado), 2600);
+  }
+
+  finalizar(resultado) {
+    if (!this.dom && !this.vivo) return;
+    this.vivo = false;
+    cancelAnimationFrame(this.loop);
+    this.desligarControles?.();
+    clearTimeout(this.timerAviso);
+    if (this.renderer) {
+      this.cena?.traverse((o) => { o.geometry?.dispose?.(); if (o.material) [].concat(o.material).forEach((m) => { m.map?.dispose?.(); m.dispose?.(); }); });
+      this.renderer.dispose();
+      this.renderer.forceContextLoss?.();
+      this.renderer = null;
+    }
+    pararMusica(400);
+    this.desmontarDom();
+    const r = this.resolver;
+    this.resolver = null;
+    r?.(resultado);
+  }
+}

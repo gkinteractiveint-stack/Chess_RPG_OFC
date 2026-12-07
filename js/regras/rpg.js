@@ -528,3 +528,9 @@ export const RPG = {
     return true;
   },
 };
+
+/**
+ * Peças internas que outras variantes "filhas" do RPG reaproveitam (ex.: o
+ * Chess TPS troca só a batalha por turnos pelo tiroteio). Não use fora de js/regras/.
+ */
+export const internoRPG = { novoChess, acharJogada, capturaDireta, concluirBatalha, copiar, congelar };

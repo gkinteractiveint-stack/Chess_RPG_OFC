@@ -118,7 +118,7 @@ export class TelaLobby {
     const chipsAposta = CONFIG.APOSTAS.map((v) => `
       <label class="chip"><input type="radio" name="aposta" value="${v}" ${v === 0 ? "checked" : ""} ${v > saldo ? "disabled" : ""}/>
       <span>${v === 0 ? "Sem aposta" : `🪙 ${v}`}</span></label>`).join("");
-    const opcoesVariante = listarVariantes().map((v) => `<option value="${esc(v.id)}">${esc(v.nome)}</option>`).join("");
+    const opcoesVariante = listarVariantes().filter((v) => !v.modos || v.modos.includes("online")).map((v) => `<option value="${esc(v.id)}">${esc(v.nome)}</option>`).join("");
     const cfg = await abrirModal({
       titulo: "Criar sala",
       classe: "modal-config",

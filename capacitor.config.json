@@ -1,6 +1,6 @@
 {
   "appId": "com.chessrpg.app",
-  "appName": "Chess RPG",
+  "appName": "ChessNR",
   "webDir": "www",
   "android": {
     "backgroundColor": "#0e1120"

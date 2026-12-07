@@ -35,6 +35,7 @@ import { EscutaHost } from "../rede/conexao.js";
 import { MotorPartida, textoResultado } from "../jogo/motorPartida.js";
 import { restante } from "../jogo/relogio.js";
 import { corOposta } from "../regras/interface.js";
+import { listarVariantes } from "../regras/index.js";
 import { criarEstadoSala, calcularSucessao, corDe, diffCampos, nomeDe } from "./estadoSala.js";
 
 const NOME_COR = { brancas: "brancas", pretas: "pretas" };
@@ -58,6 +59,9 @@ export class HostSala {
     this.criadaEm = criadaEm || banco.agora();
     // Aposta em fichas 🪙 (0 = sala sem aposta). Valor por jogador.
     config.aposta = Math.max(0, Math.min(CONFIG.APOSTA_MAXIMA, Math.floor(Number(config.aposta) || 0)));
+    // Variante que (ainda) não tem modo online (ex.: Chess TPS, tiroteio ao vivo): usa a padrão.
+    const variante = listarVariantes().find((v) => v.id === config.variante);
+    if (!variante || (variante.modos && !variante.modos.includes("online"))) config.variante = CONFIG.VARIANTE_PADRAO;
     this.estado = criarEstadoSala({ salaId, config, hostId: meuId });
     this.seqAposta = 0;
     this.conexoes = new Map();     // id → Transporte

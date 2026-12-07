@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Xadrez multiplayer P2P no navegador (estático, sem build).",
   "scripts": {
-    "teste": "node testes/regras.teste.js && node testes/sala.teste.js && node testes/fila.teste.js && node testes/rpg.teste.js && node testes/rpgOnline.teste.js && node testes/perfil.teste.js && node testes/aposta.teste.js",
+    "teste": "node testes/regras.teste.js && node testes/sala.teste.js && node testes/fila.teste.js && node testes/rpg.teste.js && node testes/rpgOnline.teste.js && node testes/perfil.teste.js && node testes/aposta.teste.js && node testes/tps.teste.js",
     "servir": "npx --yes serve -l 5173 .",
     "app:web": "node scripts/copiar-web.mjs",
     "app:sync": "node scripts/copiar-web.mjs && npx cap sync android",

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Chess RPG</string>
-    <string name="title_activity_main">Chess RPG</string>
+    <string name="app_name">ChessNR</string>
+    <string name="title_activity_main">ChessNR</string>
     <string name="package_name">com.chessrpg.app</string>
     <string name="custom_url_scheme">com.chessrpg.app</string>
 </resources>
