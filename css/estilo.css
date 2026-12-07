@@ -200,7 +200,7 @@ body.pronto .heroi > *:nth-child(3) { animation-delay: .16s; }
 
 .modos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 22px; }
 .modo {
-  position: relative; text-align: left; cursor: pointer;
+  position: relative; text-align: center; cursor: pointer; /* conteúdo centralizado no card */
   padding: 26px; border-radius: 24px; border: 1px solid var(--borda);
   background: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.02));
   box-shadow: var(--sombra);
@@ -218,7 +218,7 @@ body.pronto .modo + .modo { animation-delay: .35s; }
 .modo:active { transform: translateY(-2px) scale(.98); }
 .modo h2 { font-family: var(--fonte-titulo); margin: 16px 0 6px; font-size: 26px; }
 .modo p { color: var(--texto-2); margin: 0 0 20px; line-height: 1.5; }
-.modo-arte { display: flex; align-items: center; gap: 10px; height: 82px; }
+.modo-arte { display: flex; align-items: center; justify-content: center; gap: 10px; height: 82px; }
 .modo-arte .peca-estatica { width: 74px; height: 74px; display: block; transition: transform .4s var(--mola); }
 .modo-arte svg { width: 100%; height: 100%; filter: drop-shadow(0 8px 6px rgba(0,0,0,.4)); }
 .modo:hover .modo-arte .peca-estatica:first-child { transform: translateX(8px) rotate(10deg) scale(1.08); }
@@ -1367,8 +1367,7 @@ body.em-batalha #app *, body.em-batalha .topo * { animation-play-state: paused !
 
 /* ---- topo no celular: logo, status da sala, moedas e som numa linha só ---- */
 @media (max-width: 600px) {
-  /* tudo centralizado no cartão do topo (em vez de espalhado de ponta a ponta) */
-  .topo { padding: calc(8px + var(--seguro-topo)) 10px 8px; gap: 10px; justify-content: center; }
+  .topo { padding: calc(8px + var(--seguro-topo)) 10px 8px; gap: 8px; }
   .topo-direita { gap: 6px; min-width: 0; }
   .logo { flex: none; gap: 6px; }
   .logo-icone { width: 30px; height: 30px; }
