@@ -188,6 +188,11 @@ const MODELO_ARMA = {
   q: { arq: "fuzil",    girar: Math.PI / 2, comp: 1.0,  boca: -0.72 },
   r: { arq: "bazuca",   girar: 0,           comp: 1.15, boca: -0.72 },
 };
+/** Onde a arma fica na frente da câmera ao mirar (x, y, z): centrada, logo abaixo da mira. */
+const POSE_MIRA = {
+  p: [0, -0.105, -0.62], k: [0, -0.1, -0.66], n: [0, -0.07, -0.62],
+  q: [0, -0.2, -0.62], r: [0.15, -0.2, -0.5], b: [0.07, -0.21, -0.46],
+};
 const MODELOS = new Map(); // tipo → Group pronto (molde: cada uso é um clone)
 
 async function carregarModelos(tipos) {
@@ -1091,7 +1096,10 @@ export class Tiroteio {
       b.classList.toggle("ativa", i === c.parede);
       b.classList.toggle("quebrada", this.paredes.find((p) => p.lado === 1 && p.i === i).protege < RT.PAREDE_PROTEGE);
     });
-    if (inicio) this.dom.classList.add(`arma-${c.tipo}`);
+    if (inicio) {
+      this.dom.classList.add(`arma-${c.tipo}`);
+      this.dom.classList.toggle("sem-modelo", !MODELOS.has(c.tipo));
+    }
   }
 
   /* =========================================================== loop */
@@ -1211,11 +1219,10 @@ export class Tiroteio {
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
     c.mesh.visible = k < 0.6;
     // mirando, a arma vai para o meio (abaixo da mira)
-    // só a escopeta aparece por baixo da mira (o resto é desenhado no CSS)
-    this.viewmodel.grupo.visible = k > 0.6 && c.tipo === "n";
+    // mirando, a arma aparece logo abaixo da mira (o rifle não: a luneta cobre a tela)
+    this.viewmodel.grupo.visible = k > 0.6 && c.tipo !== "b";
     this.coice = Math.max(0, this.coice - dt * 8);
-    // escopeta: o cano fica bem no meio, logo abaixo da conta da mira
-    const [vx, vy, vz] = c.tipo === "n" ? [0, -0.07, -0.62] : [0.07, -0.21, -0.46];
+    const [vx, vy, vz] = POSE_MIRA[c.tipo];
     this.viewmodel.grupo.position.set(vx, vy - this.coice * 0.03, vz + this.coice * 0.09);
     this.viewmodel.grupo.rotation.x = this.coice * 0.18;
     this.dom.classList.toggle("mirando", k > 0.6);

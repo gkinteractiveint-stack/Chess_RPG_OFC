@@ -1903,7 +1903,8 @@ html.leve .status[data-tipo="xeque"] { animation: status-pop .45s var(--mola); b
 .tt-mira i { position: absolute; display: none; }
 
 /* pistola e revólver: alça e massa (3 pontos) em cima do ferrolho */
-.mira-ferro i { display: block; }
+.mira-ferro i:nth-child(-n+4) { display: block; } /* o ferrolho (5º) só sem o modelo 3D */
+.tiroteio.sem-modelo .mira-ferro i:nth-child(5) { display: block; }
 .mira-ferro i:nth-child(1) { left: -4px; top: 0; width: 8px; height: 40px; background: linear-gradient(90deg, #1d1e25, #3a3c46, #1d1e25); border-radius: 2px 2px 0 0; }
 .mira-ferro i:nth-child(2) { left: -3px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: #7dff9a; box-shadow: 0 0 6px #7dff9a; }
 .mira-ferro i:nth-child(3), .mira-ferro i:nth-child(4) { top: 9px; width: 30px; height: 34px; background: linear-gradient(#2a2b33, #17181d); }
