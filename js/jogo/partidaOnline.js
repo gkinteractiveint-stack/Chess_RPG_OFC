@@ -13,6 +13,10 @@
  * intenções (cliente.responder); a batalha que vem no estado oficial é
  * desenhada pela TelaBatalha. O tabuleiro só mostra o resultado da luta
  * depois que a tela da batalha fecha (fanfarra).
+ *
+ * Chess TPS: depois do confronto vem o tiroteio 3D ao vivo entre os dois
+ * jogadores (Tiroteio com rede). O host é o juiz (dueloSala.js): o resultado
+ * chega no estado oficial, como qualquer lance; quem assiste só vê o placar.
  */
 import { obterRegras } from "../regras/index.js";
 import { corOposta } from "../regras/interface.js";
@@ -27,7 +31,8 @@ import { criarRelogio } from "./relogio.js";
 import { nomeDe, restanteChamada, posicaoNaFila, chaveAposta } from "../sala/estadoSala.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
-import { perguntarConfronto, abrirRegras } from "../ui/rpgUI.js";
+import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
+import { Tiroteio } from "../ui/tiroteio.js";
 import {
   registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
   reservarAposta, apostaFeita, resolverAposta, partidaCurta,
@@ -81,8 +86,11 @@ export class PartidaOnline {
     });
     this.batalhaVista = null;     // id da última batalha cuja tela já terminou
     this.confrontoPerguntado = null;
-    $("#btn-regras", tela).hidden = !this.regras.batalha;
-    if (this.regras.batalha) precarregarMusica();
+    this.tiroteio = null;         // Chess TPS: tiroteio aberto agora
+    this.dueloVisto = null;       // id do último duelo cuja tela já abriu
+    this.lutando = Boolean(this.regras.batalha || this.regras.duelo); // variante com confronto
+    $("#btn-regras", tela).hidden = !this.lutando;
+    if (this.lutando) precarregarMusica(Boolean(this.regras.duelo));
     tocarMusicaTabuleiro();
     // Celular: online o "menu de pausa" é só um menu — a partida é de duas
     // pessoas, então o relógio continua correndo (e o aviso diz isso).
@@ -147,6 +155,7 @@ export class PartidaOnline {
     });
     c.on("aviso", (texto, nivel, grupo) => toast(texto, nivel || "info", 3200, grupo));
     c.on("latencia", () => this.atualizarConexao());
+    c.on("tt", (m) => this.tiroteio?.receber(m));
     c.on("desconectado", () => this.conexaoPerdida());
   }
 
@@ -177,6 +186,9 @@ export class PartidaOnline {
       // Entrou com uma batalha já terminada no estado: não reprisa a luta.
       const b = this.regras.batalha?.(this.estadoRegras());
       if (b?.fim) this.batalhaVista = b.id;
+      // ...nem entra num tiroteio que já estava rolando
+      const d = this.regras.duelo?.(this.estadoRegras());
+      if (d) this.dueloVisto = d.id;
     }
     if (primeira || !campos || "partida" in campos) {
       this.pendente = false;
@@ -202,7 +214,7 @@ export class PartidaOnline {
     const nLances = p?.lances?.length || 0;
     // Perfil: só paga moedas de uma partida que eu estava jogando (não de uma que já terminou quando entrei).
     if (p && !p.resultado && this.cliente.minhaCor) this.jogueiEsta = this.cliente.minhaCor;
-    if (this.regras.batalha && this.tratarRPG(est)) return; // a tela da batalha está no comando
+    if (this.lutando && this.tratarRPG(est)) return; // a tela da batalha/tiroteio está no comando
     if (chave !== this.chaveExibida) {
       const pecas = this.regras.pecas(est);
       if (nLances === this.nExibido + 1) {
@@ -239,7 +251,7 @@ export class PartidaOnline {
   tratarRPG(est) {
     const p = this.partida;
     const pend = this.regras.pendencia(est);
-    const b = this.regras.batalha(est);
+    const b = this.regras.batalha?.(est);
     this.tabuleiro.marcarConfronto(pend?.tipo === "confronto" ? pend : null);
 
     // Decisão de confronto: só quem é dono da peça atacada responde.
@@ -250,12 +262,13 @@ export class PartidaOnline {
       if (chaveConf && pend.cor === this.cliente.minhaCor && !p.resultado) {
         const ctrl = (this.janelaConfronto = new AbortController());
         const contra = this.regras.extras(est).contra[pend.cor];
-        perguntarConfronto(pend, { contra, cancelar: ctrl.signal }).then((sim) => {
+        perguntarConfronto(pend, { contra, cancelar: ctrl.signal, tiroteio: Boolean(this.regras.duelo) }).then((sim) => {
           if (!ctrl.signal.aborted) this.cliente.responder({ confrontar: sim });
         });
       } else if (chaveConf) tocar("investida");
     }
 
+    if (this.regras.duelo) return this.tratarDuelo(est);
     if (p?.resultado && this.batalha.aberta && !b?.fim) this.batalha.destruir(); // abandono no meio da luta
     if (!b || b.id === this.batalhaVista || p?.resultado && !b.fim) return false;
     const e = this.estado;
@@ -265,6 +278,45 @@ export class PartidaOnline {
       rotuloEspera: (cor) => `⏳ ${nomeDe(e, e.mesa[cor])} está escolhendo…`,
     });
     return Boolean(b.fim); // luta acabou mas a tela ainda mostra a fanfarra: o tabuleiro espera
+  }
+
+  /**
+   * Chess TPS: abre o tiroteio ao vivo para os dois jogadores do duelo. Devolve
+   * true enquanto a tela estiver aberta (o tabuleiro espera o fim para animar).
+   */
+  tratarDuelo(est) {
+    const p = this.partida;
+    const d = this.regras.duelo(est);
+    // partida acabou com o duelo ainda pendente (abandono no meio): fecha na hora
+    if (p?.resultado && d && this.tiroteio) { this.tiroteio.destruir(); this.tiroteio = null; return false; }
+    const minha = this.cliente.minhaCor;
+    if (d && d.id !== this.dueloVisto && !p?.resultado) {
+      this.dueloVisto = d.id;
+      if (minha && (d.a.cor === minha || d.b.cor === minha)) this.abrirTiroteio(d, minha);
+      else tocar("investida");
+    }
+    return Boolean(this.tiroteio);
+  }
+
+  async abrirTiroteio(d, minha) {
+    const e = this.estado;
+    const t = new Tiroteio({
+      duelo: d, lado: minha,
+      nomeEle: nomeDe(e, e.mesa[corOposta(minha)]),
+      rede: { enviar: (msg) => this.cliente.tiroteio(msg) },
+    });
+    this.tiroteio = t;
+    this.menu.fechar({ silencioso: true });
+    pararMusicaTabuleiro(200);
+    this.atualizarStatus();
+    await t.abrir(); // o resultado que vale vem do host, no estado
+    if (this.tiroteio !== t) return;
+    this.tiroteio = null;
+    if (this.fechada) return;
+    tocarMusicaTabuleiro();
+    this.desenharTabuleiro();
+    this.atualizarStatus();
+    this.verificarFim();
   }
 
   somDoLance(lance, est) {
@@ -333,6 +385,7 @@ export class PartidaOnline {
       return;
     }
     if (pend?.tipo === "batalha") { this.painel.definirStatus("⚔ Batalha em andamento!", "xeque"); return; }
+    if (pend?.tipo === "duelo" || this.tiroteio) { this.painel.definirStatus("🔫 Tiroteio em andamento!", "xeque"); return; }
     const vez = this.regras.vezDe(est);
     const xeque = this.regras.casaEmXeque(est);
     const nomeVez = nomeDe(e, e.mesa[vez]);
@@ -545,7 +598,7 @@ export class PartidaOnline {
     const chave = p.tabuleiro + p.resultado.tipo;
     if (this.resultadoVisto === chave) return;
     const { html: blocoMoedas, minha, venci, perdi, anulada } = this.pagarFim();
-    if (this.batalha.aberta) return; // o rei caiu na batalha: o resultado aparece depois da fanfarra
+    if (this.batalha.aberta || this.tiroteio) return; // o rei caiu na batalha: o resultado aparece depois da fanfarra
     this.resultadoVisto = chave;
     const res = p.resultado;
     const e = this.estado;
@@ -674,7 +727,7 @@ export class PartidaOnline {
       if (ok) this.cliente.desistir();
     });
     on("#btn-revanche", () => { tocar("pop"); this.cliente.pedirRevanche(); });
-    on("#btn-regras", () => abrirRegras());
+    on("#btn-regras", () => (this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-levantar", () => { tocar("pop"); this.cliente.levantar(); });
     on("#btn-fila", () => {
       tocar("pop");
@@ -726,6 +779,8 @@ export class PartidaOnline {
     this.chamadaAberta?.abort();
     this.janelaConfronto?.abort();
     this.batalha.destruir();
+    this.tiroteio?.destruir();
+    this.tiroteio = null;
     pararMusicaTabuleiro();
     this.fecharJanelaFim();
     this.menu.fechar({ silencioso: true });

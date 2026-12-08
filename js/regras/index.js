@@ -27,4 +27,4 @@ export function listarVariantes() {
 // Variantes disponíveis. Para adicionar a sua: import + registrarVariante(SuaVariante).
 registrarVariante(RPG);      // padrão: xadrez com batalhas por turno
 registrarVariante(Classico);
-registrarVariante(TPS);      // xadrez com tiroteio 3D nas capturas (por enquanto só contra o bot)
+registrarVariante(TPS);      // xadrez com tiroteio 3D nas capturas (contra o bot e online)

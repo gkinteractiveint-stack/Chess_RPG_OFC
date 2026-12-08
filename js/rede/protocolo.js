@@ -27,6 +27,7 @@
  *  responder        { resposta }                 Xadrez RPG: decisão de confronto
  *                                                ({confrontar}) ou ação na batalha
  *                                                ({tipo, alvo?}); o host valida no motor
+ *  tt               { d, k, ... }                Chess TPS: tiroteio ao vivo (ver dueloSala.js)
  *
  * ─── host → participante(s) ────────────────────────────────────────────
  *  estadoCompleto   { estado }                   estado inteiro da sala (ver estadoSala.js)
@@ -41,6 +42,8 @@
  *                                                o campo chamada, que é o que vale)
  *  heartbeat        { t }                        (Etapa 4)
  *  novoHost         { hostId, hostPeerId }       (Etapa 4)
+ *  tt               { d, k, ... }                Chess TPS: começo/fim do tiroteio e o que
+ *                                                o adversário fez (ver dueloSala.js)
  */
 
 export const MSG = Object.freeze({
@@ -69,6 +72,7 @@ export const MSG = Object.freeze({
   NOVO_HOST: "novoHost",
   RESPONDER: "responder",
   SALDO: "saldo",
+  TT: "tt",
 });
 
 /** Limpa textos vindos da rede (nomes, chat): nunca confie no outro lado. */

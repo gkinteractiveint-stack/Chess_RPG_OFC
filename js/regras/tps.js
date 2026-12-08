@@ -13,8 +13,8 @@
  *   pend = { tipo: "duelo", cor, d: { id, de, para, alvo, promocao, san, atacante,
  *            a: { tipo, cor, casa, hp, hpMax }, b: { ...defensor } } }
  *
- * Por enquanto só contra o bot (info.modos): no online o tiroteio ao vivo
- * precisa de sincronização própria (próxima etapa).
+ * Contra o bot e online (info.modos). No online o host é o juiz do tiroteio
+ * ao vivo (js/sala/dueloSala.js) e responde o duelo com a vida final.
  */
 import { RPG, internoRPG as I } from "./rpg.js";
 import { FICHAS } from "./rpgDados.js";
@@ -33,7 +33,7 @@ function soLideres(estado) {
 
 export const TPS = {
   ...RPG,
-  info: { id: "tps", nome: "Chess TPS", colunas: 8, linhas: 8, modos: ["bot"] },
+  info: { id: "tps", nome: "Chess TPS", colunas: 8, linhas: 8, modos: ["bot", "online"] },
   batalha: undefined, // não tem batalha por turnos: tem duelo()
 
   aplicar(estado, jogada) {

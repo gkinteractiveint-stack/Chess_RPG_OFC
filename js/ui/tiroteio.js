@@ -15,6 +15,12 @@
  *   const r = await t.abrir();   // { hpAtacante, hpDefensor } ou null (fechado no meio)
  *   t.destruir();                // sair da partida no meio do tiroteio
  *
+ * Online (rede): o adversário é outra pessoa em vez do bot. Cada aparelho roda
+ * a própria peça e manda o que ela fez (rede.enviar); o que chega do outro vem
+ * por t.receber(msg). Quem atira detecta o acerto; o host (dueloSala.js) é o
+ * juiz da vida, do relógio e do fim. As duas arenas são a mesma vista do outro
+ * lado: o que um manda tem o z trocado de sinal (espelho) no outro.
+ *
  * Controles
  *   Celular: botões de parede (◀ ● ▶), MIRAR (toque liga/desliga a mira pela arma),
  *            arrastar a tela para mirar, ATIRAR (segurar continua atirando; arrastar nele mira).
@@ -48,6 +54,9 @@ const COR_PAREDE = 0x6c6f86;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
 const oposta = (c) => (c === "brancas" ? "pretas" : "brancas");
+/** Vetor ↔ lista de números para a rede; espelho = como o outro aparelho vê (z trocado). */
+const vet = (v, casas = 2) => [v.x, v.y, v.z].map((n) => Math.round(n * 10 ** casas) / 10 ** casas);
+const espelho = (a) => new THREE.Vector3(Number(a[0]) || 0, Number(a[1]) || 0, -(Number(a[2]) || 0));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* ------------------------------------------------------------- som (Web Audio próprio, respeita o mudo) */
@@ -350,10 +359,13 @@ export class Tiroteio {
    * @param {string} o.lado    a cor de quem joga neste aparelho (o outro é o bot)
    * @param {string} [o.nivel] nível do bot (IA_TPS)
    */
-  constructor({ duelo, lado, nivel = "medio" }) {
+  constructor({ duelo, lado, nivel = "medio", rede = null, nomeEle = "" }) {
     this.duelo = duelo;
     this.lado = lado;
     this.ia = IA_TPS[nivel] || IA_TPS.medio;
+    this.rede = rede;          // online: { enviar(msg) } — o adversário é gente, não o bot
+    this.nomeEle = nomeEle;
+    this.filaRede = [];        // mensagens que chegaram enquanto o 3D carregava
     this.vivo = false;
   }
 
@@ -368,7 +380,9 @@ export class Tiroteio {
     } catch (e) {
       console.error("[tiroteio] Three.js", e);
       this.dom.querySelector(".tt-carregando").textContent = "Não foi possível carregar o 3D neste aparelho 😢";
+      if (this.rede) this.enviarRede({ k: "semTela" }); // o host decide na sorte
       await new Promise((r) => setTimeout(r, 1800));
+      if (this.rede) { this.desmontarDom(); return null; }
       return this.encerrarSemTiroteio();
     }
     if (!this.dom) return null; // fechado enquanto carregava
@@ -379,7 +393,12 @@ export class Tiroteio {
       this.vivo = true;
       this.ultimo = performance.now();
       this.loop = requestAnimationFrame((t) => this.quadro(t));
-      this.intro();
+      if (!this.rede) { this.intro(); return; }
+      // online: avisa que carregou e espera o host mandar começar (os dois juntos)
+      this.$(".tt-carregando").textContent = "Esperando o adversário carregar…";
+      this.enviarRede({ k: "pronto" });
+      this.timerRede = setInterval(() => this.enviarPos(true), 1500);
+      for (const m of this.filaRede.splice(0)) this.receber(m);
     });
   }
 
@@ -415,7 +434,7 @@ export class Tiroteio {
       <div class="tt-topo">
         <div class="tt-vida eu"><span class="tt-nome">${esc(nomeUnidade(eu.tipo, eu.cor))} <small>(você)</small></span><i><b></b></i><em></em></div>
         <div class="tt-tempo">${RT.TEMPO}</div>
-        <div class="tt-vida ele"><span class="tt-nome">${esc(nomeUnidade(ele.tipo, ele.cor))} <small>${armaEle.icone} ${esc(armaEle.nome)}</small></span><i><b></b></i><em></em></div>
+        <div class="tt-vida ele"><span class="tt-nome">${esc(nomeUnidade(ele.tipo, ele.cor))} <small>${this.nomeEle ? `👤 ${esc(this.nomeEle)} · ` : ""}${armaEle.icone} ${esc(armaEle.nome)}</small></span><i><b></b></i><em></em></div>
       </div>
       <div class="tt-ponto"></div>
       <div class="tt-mira ${MIRA_ARMA[eu.tipo]}"><i></i><i></i><i></i><i></i><i></i></div>
@@ -443,7 +462,7 @@ export class Tiroteio {
         <div class="tt-versus">
           <div><b>${esc(nomeUnidade(eu.tipo, eu.cor))}</b><span>${arma.icone} ${esc(arma.nome)}</span></div>
           <em>VS</em>
-          <div><b>${esc(nomeUnidade(ele.tipo, ele.cor))}</b><span>${armaEle.icone} ${esc(armaEle.nome)}</span></div>
+          <div><b>${esc(nomeUnidade(ele.tipo, ele.cor))}</b><span>${armaEle.icone} ${esc(armaEle.nome)}</span>${this.nomeEle ? `<span>👤 ${esc(this.nomeEle)}</span>` : ""}</div>
         </div>
         <p class="tt-contagem"></p>
         <p class="tt-carregando">Carregando a arena…</p>
@@ -528,7 +547,7 @@ export class Tiroteio {
       XS.forEach((x, i) => {
         const g = new THREE.Group();
         g.position.set(x, 0, lado * Z_PAREDE);
-        const p = { grupo: g, lado, i, x, blocos: [], protege: 1, avisou: false };
+        const p = { grupo: g, lado, i, x, blocos: [], todos: [], protege: 1, avisou: false };
         for (let c = 0; c < COLS; c++) {
           for (let l = 0; l < LINS; l++) {
             const m = new THREE.Mesh(gBloco, this.matBloco[0]);
@@ -538,9 +557,10 @@ export class Tiroteio {
               f.position.y = ba / 2;
               m.add(f);
             }
-            const b = { mesh: m, parede: p, vida: RT.BLOCO_VIDA, meio: meio(c) };
+            const b = { mesh: m, parede: p, vida: RT.BLOCO_VIDA, meio: meio(c), id: p.todos.length };
             m.userData.bloco = b;
             p.blocos.push(b);
+            p.todos.push(b);
             g.add(m);
           }
         }
@@ -846,6 +866,7 @@ export class Tiroteio {
     if (this.fp > 0.6) { const m = this.$(".tt-mira"); m.classList.remove("coice"); void m.offsetWidth; m.classList.add("coice"); }
     this.tremor = Math.max(this.tremor, c.tipo === "r" || c.tipo === "b" ? 0.5 : 0.18);
     SOM_ARMA[c.tipo]();
+    const registro = this.registrar();
     // onde a mira (centro da tela) aponta: raio da câmera, sem contar as próprias paredes
     const cam = new THREE.Vector3(), olhar = new THREE.Vector3();
     this.camera.getWorldPosition(cam);
@@ -861,13 +882,17 @@ export class Tiroteio {
     const abertura = c.arma.dispersao + (primeira ? 0 : c.arma.quadril);
     this.clarao(boca, true);
     if (c.arma.foguete) {
-      this.lancarFoguete(c, boca, this.espalhar(frente, abertura));
+      const dir = this.espalhar(frente, abertura);
+      const f = this.lancarFoguete(c, boca, dir);
+      this.registro = null;
+      this.enviarRede({ k: "foguete", n: f.n, o: vet(boca), v: vet(dir, 3) });
     } else {
       let acertos = 0, cabeca = false, dano = 0;
       for (let i = 0; i < c.arma.tiros; i++) {
         const dir = this.espalhar(frente, abertura);
         const hit = this.raio(origem, dir, c);
         const fim = hit ? hit.point : origem.clone().addScaledVector(dir, 60);
+        if (i < 8) registro.fins.push(vet(fim));
         this.tracante(boca, fim, 0xfff1a8);
         if (hit?.dono === this.ele) {
           const cab = hit.point.y > this.ele.altura * 0.74;
@@ -880,6 +905,8 @@ export class Tiroteio {
         }
       }
       if (acertos) this.ferir(this.ele, dano, cabeca, c);
+      this.registro = null;
+      this.enviarRede({ k: "tiro", f: registro.fins, b: registro.blocos, a: registro.dano, c: registro.cabeca });
     }
     if (c.municao === 0) setTimeout(() => this.vivo && this.recarregar(c), 250);
     this.atualizarHud();
@@ -925,15 +952,27 @@ export class Tiroteio {
     return false;
   }
 
-  lancarFoguete(c, origem, dir) {
+  lancarFoguete(c, origem, dir, remoto = false) {
     const m = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.4, 6), new THREE.MeshBasicMaterial({ color: 0xffa040 }));
     m.position.copy(origem);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     this.cena.add(m);
-    this.efeitos.push({ tipo: "foguete", m, dir: dir.clone(), vel: c.arma.foguete.velocidade, atirador: c, vida: 4, rastro: 0 });
+    const f = { tipo: "foguete", m, dir: dir.clone(), vel: c.arma.foguete.velocidade, atirador: c, vida: 4, rastro: 0, n: (this.nFoguete = (this.nFoguete || 0) + 1), remoto };
+    this.efeitos.push(f);
+    return f;
   }
 
   explodir(ponto, atirador, paredeAtingida, alvoDireto) {
+    this.explosaoVisual(ponto, atirador);
+    // online, a explosão do foguete do adversário chega pronta (blocos e dano) pela rede
+    if (this.rede && atirador !== this.eu) return;
+    const registro = this.registrar();
+    this.efeitoExplosao(ponto, atirador, paredeAtingida, alvoDireto);
+    this.registro = null;
+    if (this.rede) this.enviarRede({ k: "explosao", n: registro.n, p: vet(ponto), b: registro.blocos, a: registro.dano });
+  }
+
+  explosaoVisual(ponto, atirador) {
     somExplosao();
     this.tremor = Math.max(this.tremor, atirador.meu ? 0.45 : 0.8);
     // bola de fogo
@@ -942,6 +981,9 @@ export class Tiroteio {
     this.cena.add(bola);
     this.efeitos.push({ tipo: "bola", m: bola, t: 0, dur: 0.45 });
     for (let i = 0; i < 14; i++) this.faisca(ponto, 0xff8a3d, 1.6);
+  }
+
+  efeitoExplosao(ponto, atirador, paredeAtingida, alvoDireto) {
     const raio = atirador.arma.foguete.raio;
     const alvo = atirador === this.eu ? this.ele : this.eu;
     // arranca os blocos em volta da explosão (de qualquer parede)
@@ -965,6 +1007,8 @@ export class Tiroteio {
   /** Um bloco de parede apanha: racha, escurece e, zerado, cai abrindo uma brecha. */
   danificarBloco(b, dano, ponto, origemExplosao = null) {
     if (b.vida <= 0 || !dano) return;
+    dano = Math.round(dano);
+    if (this.registro && this.registro.blocos.length < 40) this.registro.blocos.push([b.parede.lado, b.parede.i, b.id, dano]);
     b.vida -= dano;
     const p = b.parede, m = b.mesh;
     const pos = m.getWorldPosition(new THREE.Vector3());
@@ -1003,8 +1047,9 @@ export class Tiroteio {
   }
 
   ferir(alvo, dano, cabeca, atirador) {
-    if (alvo.caiu || this.fase !== "luta") return;
+    if (alvo.caiu || alvo.hp <= 0 || this.fase !== "luta") return;
     dano = Math.max(1, Math.round(dano));
+    if (this.registro && alvo === this.ele) { this.registro.dano += dano; this.registro.cabeca ||= cabeca; }
     alvo.hp = Math.max(0, alvo.hp - dano);
     if (alvo.meu) {
       somDor();
@@ -1017,7 +1062,8 @@ export class Tiroteio {
       this.botEstado.danoNoEspiar += dano;
     }
     this.atualizarHud();
-    if (alvo.hp <= 0) this.terminar(atirador === this.eu ? "eu" : "ele", cabeca ? "Tiro na cabeça!" : null);
+    // online quem decide o fim é o host (o "fim" chega logo em seguida)
+    if (alvo.hp <= 0 && !this.rede) this.terminar(atirador === this.eu ? "eu" : "ele", cabeca ? "Tiro na cabeça!" : null);
   }
 
   /* =========================================================== efeitos */
@@ -1118,8 +1164,9 @@ export class Tiroteio {
     mi.position.set(this.ele.x, PAREDE.alt + 0.7 + Math.sin(agora / 250) * 0.12, this.ele.z);
     mi.rotation.y += dt * 3;
     mi.visible = !this.ele.caiu && this.fase !== "fim";
+    if (this.rede && this.fimLuta) this.tempo = (this.fimLuta - agora) / 1000;
     if (this.fase === "luta") {
-      this.tempo -= real;
+      if (!this.rede) this.tempo -= real;
       const seg = Math.max(0, Math.ceil(this.tempo));
       const el = this.$(".tt-tempo");
       if (el.textContent !== String(seg)) {
@@ -1134,7 +1181,7 @@ export class Tiroteio {
         if (this.tiroPendente) { this.tiroPendente = false; this.voltarAoCover(); }
       }
       if (this.tiroPendente && (!this.eu.espiar || this.eu.correndo)) this.tiroPendente = false;
-      this.pensarBot(dt);
+      if (this.rede) this.enviarPos(); else this.pensarBot(dt);
     }
     this.atualizarEfeitos(dt);
     this.posicionarCamera(dt);
@@ -1241,6 +1288,9 @@ export class Tiroteio {
         if (hit || chao || (e.vida -= dt) <= 0) {
           const ponto = hit ? hit.point : e.m.position.clone();
           this.cena.remove(e.m);
+          // o foguete do adversário só some: a explosão dele chega pela rede
+          if (e.remoto) continue;
+          this.nExplosao = e.n;
           this.explodir(ponto, e.atirador, hit?.parede || null, Boolean(hit?.dono));
           continue;
         }
@@ -1364,19 +1414,124 @@ export class Tiroteio {
     if (dano) this.ferir(eu, dano, cabeca, b);
   }
 
+  /* =========================================================== rede (online) */
+
+  enviarRede(msg) {
+    if (!this.rede) return;
+    try { this.rede.enviar({ ...msg, d: this.duelo.id }); } catch (e) { console.warn("[tiroteio] rede", e); }
+  }
+
+  /** Começa a anotar o que o meu disparo fez (blocos e dano) para mandar ao adversário. */
+  registrar() {
+    this.registro = this.rede ? { fins: [], blocos: [], dano: 0, cabeca: false, n: this.nExplosao } : null;
+    return this.registro || { fins: [], blocos: [], dano: 0, cabeca: false };
+  }
+
+  /** Parede e se está fora do cover: manda quando muda (e de vez em quando, por garantia). */
+  enviarPos(forcar = false) {
+    if (!this.eu || this.fase === "fim") return;
+    const pos = { p: this.eu.parede, e: this.eu.espiar && !this.eu.correndo };
+    if (!forcar && this.posEnviada && this.posEnviada.p === pos.p && this.posEnviada.e === pos.e) return;
+    this.posEnviada = pos;
+    this.enviarRede({ k: "pos", ...pos });
+  }
+
+  /** Mensagem do host: começo, fim ou o que o adversário fez. */
+  receber(m) {
+    if (!m || m.d !== this.duelo.id) return;
+    if (!this.vivo) { if (this.dom) this.filaRede.push(m); return; }
+    const ele = this.ele;
+    switch (m.k) {
+      case "comecar": {
+        if (this.fimLuta) return;
+        const agora = performance.now();
+        this.fimLuta = agora + m.luta + m.tempo;
+        this.tempo = (m.luta + m.tempo) / 1000;
+        this.intro(m.luta);
+        return;
+      }
+      case "fim": {
+        const souA = this.fichaEu === this.duelo.a;
+        this.eu.hp = Math.max(0, Math.round(souA ? m.hpA : m.hpB));
+        ele.hp = Math.max(0, Math.round(souA ? m.hpB : m.hpA));
+        this.atualizarHud();
+        this.terminar(this.eu.hp > 0 ? "eu" : "ele", typeof m.motivo === "string" ? m.motivo : "");
+        return;
+      }
+      case "pos":
+        if (ele.caiu || this.fase === "fim") return;
+        if (m.p !== ele.parede) this.mudarParede(ele, Number(m.p) || 0);
+        ele.espiar = Boolean(m.e) && !ele.correndo;
+        return;
+      case "tiro": {
+        if (this.fase === "fim") return;
+        somDistante(ele.tipo);
+        const boca = ele.mesh.userData.arma.grupo.localToWorld(ele.mesh.userData.arma.boca.clone());
+        this.clarao(boca, false);
+        for (const f of (m.f || []).slice(0, 8)) {
+          const fim = espelho(f);
+          this.tracante(boca, fim, 0xff7b7b);
+          if (fim.z < Z_PAREDE + 0.4 && fim.z > Z_PAREDE - 0.6) this.faisca(fim);
+        }
+        this.aplicarBlocos(m.b);
+        if (m.a) this.ferir(this.eu, m.a, Boolean(m.c), ele);
+        else if ((m.f || []).some((f) => -f[2] > Z_PAREDE + 0.5)) somZunido(); // passou por você
+        return;
+      }
+      case "foguete": {
+        if (this.fase === "fim" || !Array.isArray(m.o) || !Array.isArray(m.v)) return;
+        somDistante(ele.tipo);
+        const o = espelho(m.o);
+        this.clarao(o, false);
+        const f = this.lancarFoguete(ele, o, espelho(m.v).normalize(), true);
+        f.nRemoto = m.n;
+        return;
+      }
+      case "explosao": {
+        if (!Array.isArray(m.p)) return;
+        const ponto = espelho(m.p);
+        // o foguete que ainda estava voando na minha tela some ali
+        this.efeitos = this.efeitos.filter((e) => {
+          if (e.tipo !== "foguete" || !e.remoto || e.nRemoto !== m.n) return true;
+          this.cena.remove(e.m);
+          return false;
+        });
+        this.explosaoVisual(ponto, ele);
+        this.aplicarBlocos(m.b, ponto);
+        if (m.a) this.ferir(this.eu, m.a, false, ele);
+        return;
+      }
+      default:
+    }
+  }
+
+  /** Blocos que o tiro do adversário quebrou: [lado (do ponto de vista dele), parede, bloco, dano]. */
+  aplicarBlocos(lista, explosao = null) {
+    if (!Array.isArray(lista)) return;
+    for (const item of lista.slice(0, 40)) {
+      if (!Array.isArray(item)) continue;
+      const [lado, i, id, dano] = item.map(Number);
+      const p = this.paredes.find((x) => x.lado === -lado && x.i === i);
+      const b = p?.todos[id];
+      if (b && b.vida > 0) this.danificarBloco(b, limitar(dano, 0, 400), null, explosao);
+    }
+  }
+
   /* =========================================================== fases */
 
-  async intro() {
+  /** Contagem 3-2-1 e FOGO. luta = ms até o FOGO (online o host marca o mesmo para os dois). */
+  async intro(luta = 3250) {
     const cont = this.$(".tt-contagem");
     this.$(".tt-carregando").hidden = true;
-    await new Promise((r) => setTimeout(r, 1300));
-    for (const n of ["3", "2", "1"]) {
+    const numeros = ["3", "2", "1"].slice(-Math.max(0, Math.min(3, Math.floor(luta / 650))));
+    await new Promise((r) => setTimeout(r, Math.max(0, luta - numeros.length * 650)));
+    for (const n of numeros) {
       if (!this.vivo) return;
       cont.textContent = n; cont.classList.remove("pulsa"); void cont.offsetWidth; cont.classList.add("pulsa");
       somBip(false);
       await new Promise((r) => setTimeout(r, 650));
     }
-    if (!this.vivo) return;
+    if (!this.vivo || this.fase !== "intro") return;
     cont.textContent = "FOGO!";
     somBip(true);
     this.fase = "luta";
@@ -1386,6 +1541,14 @@ export class Tiroteio {
   }
 
   tempoEsgotado() {
+    if (this.rede) {
+      // online o host decide pela vida dele (o "fim" chega em seguida)
+      this.fase = "espera";
+      this.atirando = false;
+      this.eu.espiar = false;
+      this.avisar("⏱ Acabou o tempo!", 3000);
+      return;
+    }
     const a = this.eu.hp / this.eu.hpMax, b = this.ele.hp / this.ele.hpMax;
     // empate de vida: a defesa segura a casa
     const souDefesa = this.eu.cor !== this.duelo.atacante;
@@ -1404,7 +1567,7 @@ export class Tiroteio {
     this.soltarPonteiro();
     const perdedor = vencedor === "eu" ? this.ele : this.eu;
     perdedor.caiu = 0.001;
-    this.dom.classList.add("acabou");
+    this.dom.classList.add("acabou", "lutando", "sem-intro"); // online o fim pode chegar ainda na contagem
     const venceu = vencedor === "eu";
     const fim = this.$(".tt-final");
     const quem = nomeUnidade(perdedor.tipo, perdedor.cor);
@@ -1428,6 +1591,7 @@ export class Tiroteio {
     if (!this.dom && !this.vivo) return;
     this.vivo = false;
     cancelAnimationFrame(this.loop);
+    clearInterval(this.timerRede);
     this.desligarControles?.();
     clearTimeout(this.timerAviso);
     if (this.renderer) {

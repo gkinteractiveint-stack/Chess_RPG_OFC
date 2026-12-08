@@ -36,6 +36,7 @@ import { MotorPartida, textoResultado } from "../jogo/motorPartida.js";
 import { restante } from "../jogo/relogio.js";
 import { corOposta } from "../regras/interface.js";
 import { listarVariantes } from "../regras/index.js";
+import { DueloSala } from "./dueloSala.js";
 import { criarEstadoSala, calcularSucessao, corDe, diffCampos, nomeDe } from "./estadoSala.js";
 
 const NOME_COR = { brancas: "brancas", pretas: "pretas" };
@@ -59,7 +60,7 @@ export class HostSala {
     this.criadaEm = criadaEm || banco.agora();
     // Aposta em fichas 🪙 (0 = sala sem aposta). Valor por jogador.
     config.aposta = Math.max(0, Math.min(CONFIG.APOSTA_MAXIMA, Math.floor(Number(config.aposta) || 0)));
-    // Variante que (ainda) não tem modo online (ex.: Chess TPS, tiroteio ao vivo): usa a padrão.
+    // Variante que não tem modo online: usa a padrão.
     const variante = listarVariantes().find((v) => v.id === config.variante);
     if (!variante || (variante.modos && !variante.modos.includes("online"))) config.variante = CONFIG.VARIANTE_PADRAO;
     this.estado = criarEstadoSala({ salaId, config, hostId: meuId });
@@ -302,6 +303,11 @@ export class HostSala {
         this.publicar();
         break;
       }
+
+      case MSG.TT:
+        // Chess TPS: tiroteio ao vivo — o juiz do duelo valida e repassa ao adversário.
+        if (cor && this.duelo && this.partidaEmAndamento()) this.duelo.tratar(cor, m);
+        break;
 
       case MSG.DESISTIR:
         if (!cor || !this.partidaEmAndamento()) return;
@@ -612,6 +618,8 @@ export class HostSala {
   vigiarPendencia() {
     const m = this.motor;
     const p = m && !m.resultado ? m.pendencia : null;
+    this.vigiarDuelo(p);
+    if (p?.tipo === "duelo") { this.chavePendencia = null; clearTimeout(this.pendenciaTimer); return; }
     const chave = p ? `${m.lances.length}|${p.tipo}|${p.tipo === "batalha" ? `${p.batalha.id}:${p.batalha.log.length}` : p.de + p.para}` : null;
     if (chave === this.chavePendencia) return;
     this.chavePendencia = chave;
@@ -628,6 +636,28 @@ export class HostSala {
         this.publicar();
       }
     }, seg * 1000 + folga);
+  }
+
+  /** Chess TPS: abre o juiz do tiroteio quando o duelo começa e fecha quando ele sai do estado. */
+  vigiarDuelo(p) {
+    const d = p?.tipo === "duelo" ? p.d : null;
+    if (this.duelo && this.duelo.id === d?.id && this.duelo.motor === this.motor) return;
+    this.duelo?.destruir();
+    this.duelo = null;
+    if (!d) return;
+    const m = this.motor;
+    const duelo = new DueloSala({
+      duelo: d,
+      enviar: (cor, msg) => { const id = this.estado.mesa[cor]; if (id) this.enviar(id, { tipo: MSG.TT, ...msg }); },
+      resolver: (resp) => {
+        if (this.motor !== m || m.resultado) return;
+        const atual = m.pendencia;
+        if (atual?.tipo !== "duelo" || atual.d.id !== d.id) return;
+        if (m.responder(resp, atual.cor, Date.now()).ok) this.publicar();
+      },
+    });
+    duelo.motor = m;
+    this.duelo = duelo;
   }
 
   resumo() {
@@ -680,6 +710,7 @@ export class HostSala {
     clearTimeout(this.chamadaTimer);
     clearTimeout(this.rotacaoTimer);
     clearTimeout(this.pendenciaTimer);
+    this.duelo?.destruir();
     this.transmitir({ tipo: MSG.AVISO, texto: "O host encerrou a sala", nivel: "alerta" });
     await new Promise((r) => setTimeout(r, 150));
     for (const t of this.conexoes.values()) t.fechar();

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { obterRegras, listarVariantes } from "../js/regras/index.js";
 
 const T = obterRegras("tps");
-assert.deepEqual(listarVariantes().find((v) => v.id === "tps").modos, ["bot"], "por enquanto só contra o bot");
+assert.deepEqual(listarVariantes().find((v) => v.id === "tps").modos, ["bot", "online"], "contra o bot e online (não no mesmo aparelho)");
 assert.equal(T.batalha, undefined, "não usa a batalha por turnos");
 
 function jogar(s, de, para) {

@@ -8,7 +8,8 @@
  *  • mede a latência com ping/pong.
  *
  * Eventos: "estado"(campos|null), "rejeitada"(motivo), "aviso"(texto, nivel, grupo?),
- *          "chat"(msg), "latencia"(ms), "desconectado"(), "chamada"({prazoMs, cor})
+ *          "chat"(msg), "latencia"(ms), "desconectado"(), "chamada"({prazoMs, cor}),
+ *          "tt"(msg) (Chess TPS: tiroteio ao vivo)
  */
 import { CONFIG } from "../config.js";
 import { MSG } from "../rede/protocolo.js";
@@ -87,6 +88,7 @@ export class ClienteSala {
       case MSG.AVISO: this.emitir("aviso", m.texto, m.nivel, typeof m.grupo === "string" ? m.grupo : undefined); break;
       case MSG.CHAT: this.emitir("chat", m); break;
       case MSG.CHAMADA: this.emitir("chamada", m); break;
+      case MSG.TT: this.emitir("tt", m); break;
       case MSG.RECUSADO: this._recusado?.(m.motivo); this.emitir("aviso", m.motivo, "erro"); break;
       default: break;
     }
@@ -105,6 +107,8 @@ export class ClienteSala {
   sairFila() { this.enviar({ tipo: MSG.SAIR_FILA }); }
   /** Xadrez RPG: decidir o confronto ou agir na batalha. */
   responder(resposta) { this.enviar({ tipo: MSG.RESPONDER, resposta }); }
+  /** Chess TPS: o que a minha peça fez no tiroteio ao vivo (ver dueloSala.js). */
+  tiroteio(msg) { this.enviar({ ...msg, tipo: MSG.TT }); }
   enviarSaldo(moedas) { this.enviar({ tipo: MSG.SALDO, moedas }); }
   responderChamada(aceito) { this.enviar({ tipo: MSG.ACEITAR_ASSENTO, aceito: Boolean(aceito) }); }
 

@@ -115,6 +115,7 @@ export function abrirRegrasTPS() {
         <li><b>Paredes quebram:</b> todo tiro lasca o bloco que acerta e, com tiros o bastante, abre brechas: dá para atirar por elas (e levar tiro também). Rifle e revólver furam rápido, a escopeta esburaca, a bazuca arranca um pedaço.</li>
         <li>Quem zerar a vida cai. A vida que sobrar fica na peça (não volta). Em ${REGRAS_TPS.TEMPO}s, se ninguém cair, perde quem tem menos vida.</li>
         <li>Atacante vence → toma a casa. Defesa vence → o atacante morre. Se um <b>rei</b> cair, o dono perde a partida.</li>
+        <li><b>Online:</b> o tiroteio é ao vivo contra o outro jogador. Fechar o jogo no meio conta como abandono.</li>
       </ul>
       <table class="tabela-fichas">
         <tr><th>Peça</th><th>❤ Vida</th><th>Arma</th></tr>
