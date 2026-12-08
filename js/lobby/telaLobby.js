@@ -13,7 +13,7 @@ import { abrirModal } from "../ui/modal.js";
 import { toast } from "../ui/toast.js";
 import { tocar } from "../ui/som.js";
 import { moedasAtuais } from "../perfil/perfil.js";
-import { mesasDoDia } from "../sala/botsMesa.js";
+import { mesasAgora } from "../sala/botsMesa.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -64,14 +64,20 @@ export class TelaLobby {
     }
     this.parar?.();
     this.parar = ouvirSalasPublicas(this.banco, (salas) => this.desenhar(salas));
+    // as mesas esperando trocam de gente com o tempo: redesenha de vez em quando
+    clearInterval(this.relogio);
+    this.relogio = setInterval(() => { if (this.ultimas) this.desenhar(this.ultimas); }, 30000);
   }
 
   fechar() {
     this.parar?.();
     this.parar = null;
+    clearInterval(this.relogio);
+    this.relogio = null;
   }
 
   desenhar(salas) {
+    this.ultimas = salas;
     const lista = $("#lista-salas", this.tela);
     const variantes = Object.fromEntries(listarVariantes().map((v) => [v.id, v.nome]));
     const anteriores = new Set([...lista.querySelectorAll("[data-sala]")].map((li) => li.dataset.sala));
@@ -113,7 +119,7 @@ export class TelaLobby {
   /** As mesas com alguém esperando (bots) que ainda não viraram sala de verdade. */
   htmlMesasBot(salas, variantes, anteriores) {
     const ocupadas = new Set(salas.map((s) => s.bot).filter(Boolean));
-    return mesasDoDia().filter((m) => !ocupadas.has(m.slot)).map((m) => `
+    return mesasAgora().filter((m) => !ocupadas.has(m.slot)).map((m) => `
       <li class="sala sala-espera ${anteriores.has(m.id) ? "" : "nova"}" data-sala="${esc(m.id)}">
         <div class="sala-info">
           <div class="sala-linha">

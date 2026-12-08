@@ -1,7 +1,7 @@
 /**
  * Mesas com bot, chat e torcida (rode: node testes/botsMesa.teste.js).
  *
- *  • 5 mesas do dia: nomes diferentes, níveis 1 muito fácil / 1 fácil / 2 médios / 1 difícil;
+ *  • 5 mesas, nomes diferentes que trocam a cada 2 h; níveis 1 muito fácil / 1 fácil / 2 médios / 1 difícil;
  *  • o bot senta, joga sozinho e pede revanche;
  *  • alguém entra na fila → quando a partida acaba o bot sai e o da fila senta;
  *  • assento vago sem fila → o bot volta para segurar quem ficou;
@@ -14,7 +14,7 @@ import { HostSala } from "../js/sala/hostSala.js";
 import { ClienteSala } from "../js/sala/clienteSala.js";
 import { criarParLocal } from "../js/rede/transporte.js";
 import { obterRegras } from "../js/regras/index.js";
-import { mesasDoDia, MESAS_BOT } from "../js/sala/botsMesa.js";
+import { mesasAgora, MESAS_BOT, TROCA_MS } from "../js/sala/botsMesa.js";
 import { corDe } from "../js/sala/estadoSala.js";
 
 globalThis.location = { search: "" };
@@ -31,17 +31,32 @@ async function ate(cond, msg, limite = 4000) {
 
 /* ---------------------------------------------------------------- mesas do dia */
 const dia = Date.UTC(2026, 11, 8, 15);
-const mesas = mesasDoDia(dia);
+const mesas = mesasAgora(dia);
 assert.equal(mesas.length, 5, "5 mesas esperando");
 assert.equal(new Set(mesas.map((m) => m.nome)).size, 5, "nomes diferentes");
-assert.deepEqual(mesasDoDia(dia + 3600e3).map((m) => m.nome), mesas.map((m) => m.nome), "mesmo dia = mesmos nomes");
+assert.deepEqual(mesasAgora(dia + 1000).map((m) => m.nome), mesas.map((m) => m.nome), "mesmo momento = mesmos nomes");
+// cada mesa troca a cada 2 h, em horários diferentes, e nunca repete o nome de antes
+for (let i = 0; i < 5; i++) {
+  const m = mesas[i];
+  assert.ok(m.ate > dia && m.ate <= dia + TROCA_MS, "troca em até 2 h");
+  assert.equal(mesasAgora(m.ate - 1)[i].nome, m.nome, "até a troca, mesmo nome");
+  assert.notEqual(mesasAgora(m.ate)[i].nome, m.nome, "na troca, outro nome");
+}
+assert.equal(new Set(mesas.map((m) => m.ate)).size, 5, "cada mesa troca num horário");
+const vistos = new Set();
+for (let t = dia; t < dia + 7 * 86400e3; t += 20 * 60e3) {
+  const nomesT = mesasAgora(t).map((m) => m.nome);
+  assert.equal(new Set(nomesT).size, 5, "nunca dois nomes iguais ao mesmo tempo");
+  nomesT.forEach((n) => vistos.add(n));
+}
+assert.ok(vistos.size >= 60, `muitos nomes diferentes numa semana (${vistos.size})`);
 const niveis = MESAS_BOT.map((m) => m.nivel);
 assert.equal(niveis.filter((n) => n === "muitoFacil").length, 1);
 assert.equal(niveis.filter((n) => n === "facil").length, 1);
 assert.equal(niveis.filter((n) => n === "medio").length, 2);
 assert.equal(niveis.filter((n) => n === "dificil").length, 1);
 for (const m of mesas) assert.match(m.nomeMesa, /^Mesa d[ao] /);
-console.log("✔ 5 mesas do dia:", mesas.map((m) => `${m.nome} (${m.nivel})`).join(", "));
+console.log("✔ 5 mesas agora:", mesas.map((m) => `${m.nome} (${m.nivel})`).join(", "));
 
 /* ---------------------------------------------------------------- sala com bot */
 const perfil = { ...mesas[1], variante: "classico", tempo: "livre", nivel: "muitoFacil" };
@@ -52,7 +67,7 @@ const ch = new ClienteSala({ transporte: await host.iniciar(), meuId: "h", meuNo
 await ch.iniciar();
 ch.sentar(); await espera();
 const e = host.estado;
-const botId = perfil.id;
+let botId = host.bot.id;
 assert.ok(corDe(e, botId), "bot sentado");
 assert.ok(corDe(e, "h"), "humano sentado do outro lado");
 assert.equal(host.resumo().bot, perfil.slot, "lobby sabe qual mesa virou sala");
@@ -111,6 +126,10 @@ assert.ok(corDe(e, botId), "bot continua durante a partida");
 ch.desistir(); await espera(); // humano perde para o bot — mesmo assim o bot sai
 await ate(() => !corDe(e, botId), "bot saiu da mesa");
 assert.equal(e.participantes[botId], undefined, "bot saiu da sala");
+assert.ok(chats.some((m) => m.de === botId && /👋/.test(m.texto)), "bot se despediu");
+const nomeAntes = perfil.nome;
+assert.notEqual(host.bot.nome, nomeAntes, "quem voltar é outra pessoa");
+botId = host.bot.id;
 await ate(() => e.chamada?.id === "v", "Vera chamada");
 cv.responderChamada(true); await espera();
 assert.ok(corDe(e, "v") && corDe(e, "h"), "Vera e Gabriel na mesa");
@@ -124,6 +143,7 @@ cv.desistir(); await espera();
 cv.levantar(); await espera();
 assert.ok(!corDe(e, "v"));
 await ate(() => corDe(e, botId), "bot voltou");
+assert.notEqual(e.participantes[botId].nome, nomeAntes, "voltou com outro nome");
 await ate(() => host.partidaEmAndamento(), "nova partida contra o bot");
 console.log("✔ assento vago: o bot voltou para segurar o Gabriel");
 
@@ -136,6 +156,15 @@ ch.pedirRevanche(); await espera();
 assert.notEqual(host.motor, lancesAntes, "revanche começou");
 assert.ok(host.partidaEmAndamento());
 console.log("✔ bot pede revanche");
+
+// passaram as 2 h dessa pessoa: no fim da partida ela vai embora e outra senta
+const nomeVelho = host.bot.nome, idVelho = host.bot.id;
+host.bot.trocaEm = 0;
+ch.desistir(); await espera();
+await ate(() => !e.participantes[idVelho], "pessoa antiga saiu");
+await ate(() => host.bot.cor && host.bot.nome !== nomeVelho, "outra pessoa sentou");
+assert.ok(host.partidaEmAndamento() || e.mesa.brancas && e.mesa.pretas);
+console.log(`✔ 2 h depois: ${nomeVelho} saiu e ${host.bot.nome} sentou`);
 await host.encerrar();
 
 /* ---------------------------------------------------------------- Chess TPS contra o bot */

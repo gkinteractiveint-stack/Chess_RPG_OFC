@@ -52,7 +52,7 @@ export class HostSala {
    * @param {string} o.meuId
    * @param {string} o.meuNome
    * @param {number} o.criadaEm
-   * @param {object} [o.bot]    mesa com bot: uma entrada de mesasDoDia() (botsMesa.js)
+   * @param {object} [o.bot]    mesa com bot: uma entrada de mesasAgora() (botsMesa.js)
    */
   constructor({ banco, salaId, config, meuId, meuNome, criadaEm, bot = null }) {
     this.banco = banco;

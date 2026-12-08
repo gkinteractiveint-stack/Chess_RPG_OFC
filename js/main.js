@@ -18,7 +18,7 @@ import { HostSala } from "./sala/hostSala.js";
 import { ClienteSala } from "./sala/clienteSala.js";
 import { meuId } from "./sala/identidade.js";
 import { PartidaOnline } from "./jogo/partidaOnline.js";
-import { mesasDoDia } from "./sala/botsMesa.js";
+import { mesasAgora } from "./sala/botsMesa.js";
 import { aplicarVisual, moedasAtuais } from "./perfil/perfil.js";
 import { iniciarPerfilUI } from "./ui/telaPerfil.js";
 import { iniciarNuvem } from "./perfil/nuvem.js";
@@ -341,7 +341,7 @@ function abrirSala(cliente, host) {
  * aparelho de host e o bot sentado; quem aparecer na fila assume a vez dele.
  */
 function jogarMesaBot(slot) {
-  const perfil = mesasDoDia().find((m) => m.slot === slot);
+  const perfil = mesasAgora().find((m) => m.slot === slot);
   if (!perfil) return;
   criarSalaOnline({
     nome: perfil.nomeMesa, variante: perfil.variante, tempo: perfil.tempo, privada: false,
