@@ -76,6 +76,12 @@ const SONS = {
   escudo: () => { tom(520, 0.18, "triangle", 0.09, 0, 260); tom(780, 0.22, "sine", 0.06, 0.05); },
   morte: () => { tom(400, 0.6, "sawtooth", 0.07, 0, -360); ruido(0.5, 0.25, 900, 120); },
 
+  /* ----- Super Aleatório ----- */
+  // a carta entra girando: vento subindo
+  carta: () => { ruido(0.45, 0.22, 300, 3200); tom(220, 0.4, "triangle", 0.05, 0.05, 440); },
+  // a carta vira: estalo + brilho mágico subindo
+  virarCarta: () => { toc(0.7, 2600); [784, 1047, 1319, 1760, 2093].forEach((f, i) => tom(f, 0.2, "triangle", 0.06, 0.04 + i * 0.05, 90)); },
+
   /* ----- Perfil e loja ----- */
   // "plim" de moeda: duas notas agudas bem rápidas
   moeda: () => { tom(1568, 0.08, "square", 0.05); tom(2093, 0.16, "square", 0.05, 0.07); },

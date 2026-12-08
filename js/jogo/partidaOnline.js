@@ -18,6 +18,7 @@
  * jogadores (Tiroteio com rede). O host é o juiz (dueloSala.js): o resultado
  * chega no estado oficial, como qualquer lance; quem assiste só vê o placar.
  */
+import { CONFIG } from "../config.js";
 import { obterRegras } from "../regras/index.js";
 import { corOposta } from "../regras/interface.js";
 import { Tabuleiro } from "../ui/tabuleiro.js";
@@ -32,6 +33,7 @@ import { nomeDe, restanteChamada, posicaoNaFila, chaveAposta } from "../sala/est
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
+import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import {
   registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
@@ -90,7 +92,9 @@ export class PartidaOnline {
     this.tiroteio = null;         // Chess TPS: tiroteio aberto agora
     this.dueloVisto = null;       // id do último duelo cuja tela já abriu
     this.lutando = Boolean(this.regras.batalha || this.regras.duelo); // variante com confronto
-    $("#btn-regras", tela).hidden = !this.lutando;
+    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas;
+    this.cartaVista = null;       // Super Aleatório: n da última carta já mostrada (null = ainda não desenhou)
+    this.revelando = false;
     if (this.lutando) precarregarMusica(Boolean(this.regras.duelo));
     tocarMusicaTabuleiro();
     // Celular: online o "menu de pausa" é só um menu — a partida é de duas
@@ -231,13 +235,19 @@ export class PartidaOnline {
     // Perfil: só paga moedas de uma partida que eu estava jogando (não de uma que já terminou quando entrei).
     if (p && !p.resultado && this.cliente.minhaCor) this.jogueiEsta = this.cliente.minhaCor;
     if (this.lutando && this.tratarRPG(est)) return; // a tela da batalha/tiroteio está no comando
+    const extras = this.regras.extras?.(est) || null;
+    const nCarta = extras?.carta?.n || 0;
     if (chave !== this.chaveExibida) {
       const pecas = this.regras.pecas(est);
       if (nLances === this.nExibido + 1) {
         const lance = p.lances[nLances - 1];
-        // Defesa venceu a batalha: ninguém desliza, o atacante só explode.
-        this.tabuleiro.render(pecas, { lance: lance.batalha && !lance.batalha.capturou ? null : lance });
+        // Super Aleatório: saiu carta neste lance → o lance, a carta virando e só depois o efeito.
+        const novaCarta = this.cartaVista !== null && nCarta !== this.cartaVista;
+        // Defesa venceu a batalha (ou a Contra-Captura matou o atacante): ninguém desliza.
+        const animado = (lance.batalha && !lance.batalha.capturou) || lance.semDeslize ? null : lance;
+        this.tabuleiro.render(novaCarta && extras.pecasAntes ? extras.pecasAntes : pecas, { lance: animado });
         this.somDoLance(lance, est);
+        if (novaCarta) this.mostrarCarta(extras.carta);
       } else if (nLances === 0 && this.nExibido > 0) {
         // Partida nova (revanche / outra dupla): peças voltam e caem de novo.
         this.tabuleiro.limparFim();
@@ -251,12 +261,14 @@ export class PartidaOnline {
       this.chaveExibida = chave;
       this.nExibido = nLances;
     }
+    if (!this.revelando) this.cartaVista = nCarta; // entrou no meio / ressincronizou: não reprisa carta velha
     this.tabuleiro.definirUltimoLance(p?.lances?.[nLances - 1] || null);
     this.tabuleiro.definirXeque(this.regras.casaEmXeque(est));
     this.painel.atualizarHistorico(this.regras.historico(est));
     this.painel.atualizarCapturas(this.regras.pecas(est), this.pecasIniciais);
-    this.painel.atualizarRPG(this.regras.extras?.(est) || null);
-    this.tabuleiro.bloquear(!p || Boolean(p.resultado));
+    this.painel.atualizarRPG(extras);
+    if (!this.revelando) atualizarHudCaos(extras);
+    this.tabuleiro.bloquear(!p || Boolean(p.resultado) || this.revelando);
   }
 
   /**
@@ -748,7 +760,7 @@ export class PartidaOnline {
       if (ok) this.cliente.desistir();
     });
     on("#btn-revanche", () => { tocar("pop"); this.cliente.pedirRevanche(); });
-    on("#btn-regras", () => (this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-levantar", () => { tocar("pop"); this.cliente.levantar(); });
     on("#btn-fila", () => {
       tocar("pop");
@@ -794,8 +806,24 @@ export class PartidaOnline {
     this.aoSair?.();
   }
 
+  /** Super Aleatório: vira a carta na tela e só então mostra o efeito no tabuleiro. */
+  async mostrarCarta(carta) {
+    const token = (this.tokenCarta = (this.tokenCarta || 0) + 1);
+    this.revelando = true;
+    this.cartaVista = carta.n;
+    await new Promise((r) => setTimeout(r, CONFIG.ANIMACAO_MS + 150));
+    if (token !== this.tokenCarta || this.fechada) return;
+    await revelarCarta(carta);
+    if (token !== this.tokenCarta || this.fechada) return;
+    this.revelando = false;
+    this.tabuleiro.render(this.regras.pecas(this.estadoRegras())); // o estado de agora (pode ter chegado lance novo)
+    this.desenharTabuleiro();
+  }
+
   parar() {
     this.fechada = true;
+    this.tokenCarta = (this.tokenCarta || 0) + 1;
+    fecharCartas();
     this.pararSaldo?.();
     this.chamadaAberta?.abort();
     this.janelaConfronto?.abort();

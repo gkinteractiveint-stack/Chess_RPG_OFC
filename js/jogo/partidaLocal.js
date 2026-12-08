@@ -32,6 +32,7 @@ import { confete } from "../ui/efeitos.js";
 import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
+import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
@@ -88,6 +89,7 @@ export class PartidaLocal {
     this.tiroteio?.destruir();
     this.tiroteio = null;
     this.motor = new MotorPartida({ regrasId: variante, tempo });
+    this.pararCarta();
     const regras = this.motor.regras;
     if (regras.batalha || regras.duelo) precarregarMusica(Boolean(regras.duelo));
     tocarMusicaTabuleiro();
@@ -119,7 +121,7 @@ export class PartidaLocal {
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
     this.tela.querySelector("#btn-girar").hidden = Boolean(this.bot);
-    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo;
+    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas;
 
     const v = this.motor.visao();
     this.tabuleiro.render(v.pecas, { animar: false });
@@ -159,9 +161,13 @@ export class PartidaLocal {
   /** Desenha um lance concluído (normal, captura aceita ou fim de batalha). */
   mostrarLance(lance) {
     const v = this.motor.visao();
-    // Se a defesa venceu a batalha, ninguém desliza: o atacante só "explode".
-    const animado = lance.batalha && !lance.batalha.capturou ? null : lance;
-    this.tabuleiro.render(v.pecas, { lance: animado });
+    // Se a defesa venceu a batalha (ou a Contra-Captura matou o atacante), ninguém desliza.
+    const animado = (lance.batalha && !lance.batalha.capturou) || lance.semDeslize ? null : lance;
+    // Super Aleatório: saiu carta neste lance → primeiro o lance, depois a carta, depois o efeito.
+    const carta = v.extras?.carta;
+    const novaCarta = Boolean(carta && carta.n !== this.cartaVista);
+    if (novaCarta) this.cartaVista = carta.n;
+    this.tabuleiro.render(novaCarta && v.extras.pecasAntes ? v.extras.pecasAntes : v.pecas, { lance: animado });
 
     // Som certo para cada tipo de lance.
     if (v.xeque) tocar("xeque");
@@ -170,11 +176,40 @@ export class PartidaLocal {
     else if (lance.san.startsWith("O-")) tocar("roque");
     else tocar("mover");
 
+    if (novaCarta) { this.mostrarCarta(carta); return; }
+    this.depoisDoLance();
+  }
+
+  depoisDoLance() {
     this.atualizarTudo();
-    if (this.config.girarAuto && !v.resultado) {
+    if (this.config.girarAuto && !this.motor.resultado) {
       setTimeout(() => this.girarPara(this.motor.vezDe), CONFIG.ANIMACAO_MS + 250);
     }
     this.agendarBot();
+  }
+
+  /** Super Aleatório: vira a carta na tela e só então aplica o efeito no tabuleiro. */
+  async mostrarCarta(carta) {
+    const token = ++this.tokenCarta;
+    this.revelando = true;
+    this.tabuleiro.bloquear(true);
+    await espera(CONFIG.ANIMACAO_MS + 150);
+    if (token !== this.tokenCarta) return;
+    await revelarCarta(carta);
+    if (token !== this.tokenCarta) return;
+    this.revelando = false;
+    this.tabuleiro.bloquear(false);
+    const v = this.motor.visao();
+    this.tabuleiro.render(v.pecas); // efeito da carta instantânea: peças escorregam, somem, surgem
+    this.depoisDoLance();
+  }
+
+  /** Cancela uma carta na tela (desfazer, nova partida, sair). */
+  pararCarta() {
+    this.tokenCarta = (this.tokenCarta || 0) + 1;
+    this.revelando = false;
+    this.cartaVista = this.motor?.visao().extras?.carta?.n || 0;
+    fecharCartas();
   }
 
   avisarContra(lance, cor) {
@@ -281,7 +316,7 @@ export class PartidaLocal {
 
   /** Se for a vez do bot, pede a jogada e aplica quando chegar. */
   async agendarBot(atrasoExtra = 0) {
-    if (!this.vezDoBot()) return;
+    if (this.revelando || !this.vezDoBot()) return;
     const token = ++this.tokenBot;
     const inicio = Date.now();
     this.painel.definirPensando(this.bot.cor);
@@ -317,6 +352,7 @@ export class PartidaLocal {
     this.painel.atualizarRelogios(this.motor.relogio);
     this.tela.querySelector("#btn-desfazer").disabled = this.motor.lances.length === 0 || Boolean(v.pendencia);
     this.painel.atualizarRPG(v.extras);
+    atualizarHudCaos(v.extras);
     if (v.resultado && !this.batalha.aberta) this.mostrarFim(v);
     else this.atualizarStatus();
   }
@@ -390,6 +426,7 @@ export class PartidaLocal {
     if (this.motor.resultado && this.motor.vezDe === this.corHumano) qtd = 2; // levou mate do bot
     qtd = Math.min(qtd, n);
     this.motor.desfazer(qtd);
+    this.pararCarta();
     this.fimMostrado = false;
     // NÃO zera this.recompensa: o resultado desta partida já foi registrado e pago.
     // Se zerasse, desfazer + terminar de novo pagaria outra vez (moedas infinitas).
@@ -518,7 +555,7 @@ export class PartidaLocal {
       this.girarPara(this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas");
     });
     on("#btn-desfazer", () => this.desfazer());
-    on("#btn-regras", () => (this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-nova", async () => {
       if (!this.motor.resultado && this.motor.lances.length) {
         const ok = await abrirModal({
@@ -539,6 +576,7 @@ export class PartidaLocal {
     this.pausado = false;
     clearInterval(this.relogioTimer);
     this.tokenBot++;
+    this.pararCarta();
     this.janelaConfronto?.abort();
     this.batalha.destruir();
     this.tiroteio?.destruir();

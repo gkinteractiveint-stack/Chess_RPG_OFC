@@ -6,6 +6,7 @@ import { validarRegras } from "./interface.js";
 import { Classico } from "./classico.js";
 import { RPG } from "./rpg.js";
 import { TPS } from "./tps.js";
+import { Aleatorio } from "./aleatorio.js";
 
 const VARIANTES = new Map();
 
@@ -28,3 +29,4 @@ export function listarVariantes() {
 registrarVariante(RPG);      // padrão: xadrez com batalhas por turno
 registrarVariante(Classico);
 registrarVariante(TPS);      // xadrez com tiroteio 3D nas capturas (contra o bot e online)
+registrarVariante(Aleatorio); // clássico + cartas de casualidade que mudam as regras
