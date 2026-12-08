@@ -1017,6 +1017,7 @@ html.tab-com-imagem .tab-casas .casa.clara, html.tab-com-imagem .tab-casas .casa
 .confronto-x { font-family: var(--fonte-titulo); font-size: 22px; color: var(--ouro); }
 .confronto-placar { font-family: var(--fonte-titulo); font-size: 26px; margin: 4px 0; }
 .confronto-contra { color: var(--ouro); font-weight: 800; }
+.confronto-ep { font-size: 13px; line-height: 1.35; margin: 2px 0 6px; padding: 8px 10px; border-radius: 10px; background: rgba(90,150,255,.12); border: 1px solid rgba(90,150,255,.35); }
 
 /* Janela de regras */
 .modal-regras { max-width: 620px; }

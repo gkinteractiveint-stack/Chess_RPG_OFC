@@ -46,6 +46,7 @@ export async function perguntarConfronto(p, { nome, contra, cancelar, tiroteio =
       <div class="confronto-icone">⚔️</div>
       <p>${nome ? `<strong class="confronto-nome"></strong>, ` : ""}${artigo(lider.tipo, !nome)} <strong>${nomeUnidade(lider.tipo, lider.cor)}</strong>
          vai capturar ${ehFeminino(alvo.tipo) ? "sua" : "seu"} <strong>${nomeUnidade(alvo.tipo, alvo.cor)}</strong> em ${p.alvo}.</p>
+      ${p.para !== p.alvo ? `<p class="confronto-ep">♟ <b>En passant:</b> seu peão andou 2 casas e parou ao lado do peão inimigo. Pela regra do xadrez, ele pode ser capturado como se tivesse andado só 1: o inimigo vai para ${p.para}.</p>` : ""}
       <div class="confronto-times">
         <div class="confronto-time ataque">${membros(p.equipes.atacantes)}</div>
         <span class="confronto-x">×</span>
