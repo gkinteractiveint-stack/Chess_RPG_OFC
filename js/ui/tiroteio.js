@@ -4,8 +4,10 @@
  *
  * Arena: cada lado tem 3 paredes. A peça fica atrás de uma delas (cover) e
  * troca de parede correndo — exposta no caminho. Para atirar ela precisa SAIR
- * do cover (mirar): a câmera vai para a primeira pessoa e ela fica exposta,
- * então é a hora em que também pode levar tiro. Quem zerar a vida cai.
+ * do cover — e aí também pode levar tiro. Quem zerar a vida cai.
+ * Atirar sem mirar: câmera por cima do ombro, com um pontinho no meio da tela.
+ * Mirar: primeira pessoa, pela mira da arma (alça e massa, red dot, luneta…).
+ * As paredes são grades de blocos: os tiros quebram e abrem brechas.
  *
  * Não decide nada do xadrez: devolve só a vida que sobrou de cada um.
  *
@@ -14,10 +16,10 @@
  *   t.destruir();                // sair da partida no meio do tiroteio
  *
  * Controles
- *   Celular: botões de parede (◀ ● ▶), MIRAR (segurar, ou tocar para travar),
- *            arrastar a tela para mirar, ATIRAR (arrastar nele também mira).
- *   PC: A/S/D ou ←/→ trocam de parede · botão direito ou Espaço = mirar ·
- *       clique = atirar · R = recarregar.
+ *   Celular: botões de parede (◀ ● ▶), MIRAR (toque liga/desliga a mira pela arma),
+ *            arrastar a tela para mirar, ATIRAR (segurar continua atirando; arrastar nele mira).
+ *   PC: A/S/D ou ←/→ trocam de parede · segurar botão direito (ou Espaço) = mirar ·
+ *       botão esquerdo = atirar · R = recarregar.
  */
 import { estaMudo } from "./som.js";
 import { tocarBatalha, pararMusica } from "./musica.js";
@@ -112,6 +114,9 @@ const PERFIS = {
   q: [[0, 0], [0.54, 0], [0.54, 0.07], [0.38, 0.12], [0.22, 0.3], [0.17, 0.62], [0.32, 0.67], [0.19, 0.71], [0.3, 0.86], [0.34, 0.9], [0, 0.9]],
   k: [[0, 0], [0.56, 0], [0.56, 0.07], [0.4, 0.12], [0.23, 0.3], [0.18, 0.6], [0.33, 0.65], [0.2, 0.69], [0.3, 0.82], [0.32, 0.86], [0, 0.86]],
 };
+
+/** Mira de cada arma ao mirar em primeira pessoa (desenho no CSS). */
+const MIRA_ARMA = { p: "mira-ferro", k: "mira-ferro", n: "mira-conta", r: "mira-verde", q: "mira-red", b: "mira-luneta" };
 
 function material(cor, extra = {}) {
   return new THREE.MeshStandardMaterial({ color: cor, roughness: 0.55, metalness: 0.08, flatShading: true, ...extra });
@@ -282,7 +287,8 @@ export class Tiroteio {
         <div class="tt-tempo">${RT.TEMPO}</div>
         <div class="tt-vida ele"><span class="tt-nome">${esc(nomeUnidade(ele.tipo, ele.cor))} <small>${armaEle.icone} ${esc(armaEle.nome)}</small></span><i><b></b></i><em></em></div>
       </div>
-      <div class="tt-mira"><i></i><i></i><i></i><i></i></div>
+      <div class="tt-ponto"></div>
+      <div class="tt-mira ${MIRA_ARMA[eu.tipo]}"><i></i><i></i><i></i><i></i><i></i></div>
       <div class="tt-marca"></div>
       <div class="tt-numeros"></div>
       <div class="tt-aviso" hidden></div>
@@ -301,7 +307,7 @@ export class Tiroteio {
           <button class="tt-btn tt-atirar" data-acao="atirar">💥<span>ATIRAR</span></button>
         </div>
       </div>
-      <p class="tt-dica">A/S/D ou ←/→: paredes · Espaço ou botão direito: mirar · Clique: atirar · R: recarregar</p>
+      <p class="tt-dica">A/S/D ou ←/→: paredes · segure o botão direito (ou Espaço) para mirar · clique esquerdo: atirar · R: recarregar</p>
       <div class="tt-intro">
         <small>🔫 TIROTEIO</small>
         <div class="tt-versus">
@@ -377,20 +383,39 @@ export class Tiroteio {
     const gEst = new THREE.BufferGeometry(); gEst.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     cena.add(new THREE.Points(gEst, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, fog: false })));
 
-    // paredes: 3 de cada lado
+    // paredes: 3 de cada lado, cada uma uma grade de blocos que os tiros vão quebrando
     this.paredes = [];
+    const COLS = RT.PAREDE_COLUNAS, LINS = RT.PAREDE_LINHAS;
+    const bl = PAREDE.larg / COLS, ba = PAREDE.alt / LINS;
+    const gBloco = new THREE.BoxGeometry(bl - 0.025, ba - 0.025, PAREDE.prof);
+    const gFaixa = new THREE.BoxGeometry(bl + 0.02, 0.16, PAREDE.prof + 0.1);
+    // tons do bloco conforme apanha (inteiro → rachado → quase caindo)
+    this.matBloco = [material(COR_PAREDE), material(0x585b70), material(0x3f4152)];
+    // blocos do meio: os que cobrem a peça escondida atrás
+    const meio = (c) => Math.abs(c - (COLS - 1) / 2) <= 1;
     for (const lado of [1, -1]) {
+      const matFaixa = material(lado === 1 ? COR_DETALHE[this.lado] : COR_DETALHE[oposta(this.lado)], { metalness: 0.4 });
       XS.forEach((x, i) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(PAREDE.larg, PAREDE.alt, PAREDE.prof), material(COR_PAREDE));
-        m.position.set(x, PAREDE.alt / 2, lado * Z_PAREDE);
-        // faixa de cima (cor do time)
-        const topo = new THREE.Mesh(new THREE.BoxGeometry(PAREDE.larg + 0.1, 0.16, PAREDE.prof + 0.1),
-          material(lado === 1 ? COR_DETALHE[this.lado] : COR_DETALHE[oposta(this.lado)], { metalness: 0.4 }));
-        topo.position.y = PAREDE.alt / 2;
-        m.add(topo);
-        cena.add(m);
-        const p = { mesh: m, lado, i, vida: RT.PAREDE_VIDA, x };
-        m.userData.parede = p;
+        const g = new THREE.Group();
+        g.position.set(x, 0, lado * Z_PAREDE);
+        const p = { grupo: g, lado, i, x, blocos: [], protege: 1, avisou: false };
+        for (let c = 0; c < COLS; c++) {
+          for (let l = 0; l < LINS; l++) {
+            const m = new THREE.Mesh(gBloco, this.matBloco[0]);
+            m.position.set(-PAREDE.larg / 2 + bl * (c + 0.5), ba * (l + 0.5), 0);
+            if (l === LINS - 1) {
+              const f = new THREE.Mesh(gFaixa, matFaixa);
+              f.position.y = ba / 2;
+              m.add(f);
+            }
+            const b = { mesh: m, parede: p, vida: RT.BLOCO_VIDA, meio: meio(c) };
+            m.userData.bloco = b;
+            p.blocos.push(b);
+            g.add(m);
+          }
+        }
+        p.nMeio = p.blocos.filter((b) => b.meio).length;
+        cena.add(g);
         this.paredes.push(p);
       });
     }
@@ -440,9 +465,10 @@ export class Tiroteio {
     this.tempo = RT.TEMPO;
     this.fase = "intro";   // intro → luta → fim
     this.yaw = 0; this.pitch = 0; this.baseAlvo = new THREE.Vector3();
-    this.fp = 0;           // 0 = terceira pessoa, 1 = primeira pessoa
-    this.atirando = false;
-    this.travaMira = false;
+    this.fp = 0;           // 0 = terceira pessoa, 1 = primeira pessoa (mirando pela arma)
+    this.ombro = 0;        // 0 = vista do cover, 1 = por cima do ombro (atirando sem mirar)
+    this.ads = false;      // mirando pela arma (botão MIRAR / botão direito / Espaço)
+    this.atirando = false; // segurando o gatilho
     this.efeitos = [];     // traçantes, clarões, foguetes, partículas
     this.tremor = 0;
     this.botEstado = { modo: "cover", t: rnd(...this.ia.cover) * 0.6, viuDesde: null, danoNoEspiar: 0, alvoX: 0 };
@@ -477,26 +503,15 @@ export class Tiroteio {
     botao(".tt-parede", (_e, b) => this.mudarParede(this.eu, +b.dataset.parede));
     botao(".tt-recarregar", () => this.recarregar(this.eu));
 
-    // MIRAR: segurar = mira enquanto segura; toque rápido = trava a mira (toca de novo para soltar)
+    // MIRAR (celular): toque liga a mira pela arma, outro toque desliga
     const mirar = raiz.querySelector(".tt-mirar");
     mirar.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      mirar.setPointerCapture?.(e.pointerId);
-      this.mirarDesde = performance.now();
-      if (this.travaMira) { this.travaMira = false; this.soltarMira(); this.mirarDesde = 0; return; }
-      this.entrarMira();
+      if (this.ads) this.soltarMira(); else this.entrarMira();
     });
-    const soltarMirar = () => {
-      if (!this.mirarDesde) return;
-      const rapido = performance.now() - this.mirarDesde < 220;
-      this.mirarDesde = 0;
-      if (rapido) { this.travaMira = true; return; }
-      this.soltarMira();
-    };
-    mirar.addEventListener("pointerup", soltarMirar);
-    mirar.addEventListener("pointercancel", soltarMirar);
 
-    // ATIRAR: segurar atira (automática repete); arrastar em cima dele também mira
+    // ATIRAR: segurar sai do cover e atira (em terceira pessoa, se não estiver mirando);
+    // arrastar o dedo em cima dele também mira
     const atirar = raiz.querySelector(".tt-atirar");
     atirar.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -516,11 +531,9 @@ export class Tiroteio {
     tela.addEventListener("contextmenu", (e) => e.preventDefault());
     tela.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse") {
-        if (e.button === 2) { this.entrarMira(); this.mouseMira = true; this.travarPonteiro(); }
-        else if (e.button === 0) {
-          if (!this.eu.espiar) this.travarPonteiro();
-          this.apertarGatilho();
-        }
+        // como FPS: segura o direito para mirar, clica o esquerdo para atirar
+        if (e.button === 2) { this.entrarMira(); this.travarPonteiro(); }
+        else if (e.button === 0) { this.travarPonteiro(); this.apertarGatilho(); }
         return;
       }
       if (!this.ptrArrasto) this.ptrArrasto = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -540,7 +553,7 @@ export class Tiroteio {
     };
     this.onUp = (e) => {
       if (e.pointerType === "mouse") {
-        if (e.button === 2 && this.mouseMira) { this.mouseMira = false; this.soltarMira(); this.soltarPonteiro(); }
+        if (e.button === 2) this.soltarMira();
         if (e.button === 0) this.soltarGatilho();
         return;
       }
@@ -590,48 +603,59 @@ export class Tiroteio {
   }
 
   /**
-   * Apertou atirar. Se ainda estava no cover, sai sozinho (mira "pelo tiro"):
-   * o disparo fica pendente até a peça estar fora o bastante, e depois de
-   * atirar ela volta para o cover (a não ser que esteja segurando MIRAR).
+   * Apertou atirar. Se estava no cover, sai sozinho. Sem MIRAR a câmera fica
+   * por cima do ombro (terceira pessoa, com o pontinho no meio da tela) e
+   * segurando ele continua atirando. Toque rápido no cover: espera sair,
+   * dá um tiro e volta.
    */
   apertarGatilho() {
     if (this.fase !== "luta") return;
-    if (!this.eu.espiar) this.entrarMira(true);
+    const c = this.eu;
+    if (c.municao <= 0 && c.recarregando <= 0) { this.tentarAtirar(); return; } // vazio: clique + recarrega
     this.atirando = true;
-    if (this.podeAtirar(this.eu)) this.tentarAtirar();
-    else if (this.eu.municao > 0 && this.eu.recarregando <= 0) this.tiroPendente = true;
-    else this.tentarAtirar(); // sem bala: clique vazio + recarrega
+    this.disparouNoAperto = false;
+    this.expor();
+    if (this.podeAtirar(c)) { this.tentarAtirar(); this.disparouNoAperto = true; }
   }
   soltarGatilho() {
+    if (!this.atirando) return;
     this.atirando = false;
-    if (!this.tiroPendente) this.voltarDoTiro();
+    // soltou antes de dar tempo de sair do cover: o tiro sai assim que der
+    if (!this.disparouNoAperto && this.eu.espiar && this.eu.municao > 0) { this.tiroPendente = true; return; }
+    this.voltarAoCover();
   }
-  /** Quem saiu do cover só para atirar volta depois do disparo. */
-  voltarDoTiro() {
-    if (!this.miraPeloTiro || this.atirando) return;
-    this.miraPeloTiro = false;
-    if (this.travaMira || this.mirarDesde || this.mouseMira) return;
-    setTimeout(() => {
-      if (this.vivo && !this.atirando && !this.travaMira && !this.mirarDesde && !this.mouseMira && !this.miraPeloTiro) { this.soltarMira(); this.soltarPonteiro(); }
-    }, 280);
+  /** Sem mira e sem gatilho: volta para trás da parede (um tiquinho depois, para ver o tiro). */
+  voltarAoCover() {
+    clearTimeout(this.timerVolta);
+    this.timerVolta = setTimeout(() => {
+      if (this.vivo && !this.ads && !this.atirando && !this.tiroPendente) this.eu.espiar = false;
+    }, 260);
   }
 
-  /** Começa a mirar: sai do cover. pelotiro = entrou porque apertou atirar direto. */
-  entrarMira(peloTiro = false) {
-    if (this.fase !== "luta" || this.eu.correndo) return;
-    if (peloTiro) this.miraPeloTiro = true;
-    if (this.eu.espiar) return;
-    this.eu.espiar = true;
-    // a mira começa apontada para onde o inimigo está (ajuda no celular)
-    this.baseAlvo.set(this.ele.x, this.ele.altura * 0.65, this.ele.z);
-    this.yaw = 0; this.pitch = 0;
+  /** Sai do cover apontando para o inimigo (se já não estava fora). */
+  expor() {
+    if (this.fase !== "luta" || this.eu.correndo || this.eu.caiu) return false;
+    clearTimeout(this.timerVolta);
+    if (!this.eu.espiar) {
+      this.eu.espiar = true;
+      // a mira começa no inimigo (ajuda no celular)
+      this.baseAlvo.set(this.ele.x, this.ele.altura * 0.65, this.ele.z);
+      this.yaw = 0; this.pitch = 0;
+    }
+    return true;
+  }
+  /** Mira pela arma (primeira pessoa). */
+  entrarMira() {
+    if (!this.expor()) return;
+    this.ads = true;
+    this.$(".tt-mirar")?.classList.add("ativa");
   }
   soltarMira() {
-    this.eu.espiar = false;
-    this.travaMira = false;
-    this.atirando = false;
-    this.tiroPendente = false;
-    this.miraPeloTiro = false;
+    if (!this.ads) return;
+    this.ads = false;
+    this.$(".tt-mirar")?.classList.remove("ativa");
+    this.soltarPonteiro();
+    if (!this.atirando) this.voltarAoCover();
   }
 
   girarMira(dx, dy, sens) {
@@ -648,7 +672,7 @@ export class Tiroteio {
     c.parede = i;
     c.correndo = true;
     c.espiar = false;
-    if (c.meu) { this.travaMira = false; this.atirando = false; }
+    if (c.meu) { this.ads = false; this.atirando = false; this.tiroPendente = false; this.$(".tt-mirar")?.classList.remove("ativa"); }
     this.atualizarHud();
   }
 
@@ -673,20 +697,29 @@ export class Tiroteio {
     c.espera = c.arma.cadencia;
     c.municao--;
     this.coice = 1;
+    if (this.fp > 0.6) { const m = this.$(".tt-mira"); m.classList.remove("coice"); void m.offsetWidth; m.classList.add("coice"); }
     this.tremor = Math.max(this.tremor, c.tipo === "r" || c.tipo === "b" ? 0.5 : 0.18);
     SOM_ARMA[c.tipo]();
-    const origem = new THREE.Vector3();
-    this.camera.getWorldPosition(origem);
-    const frente = new THREE.Vector3();
-    this.camera.getWorldDirection(frente);
-    const boca = this.viewmodel.grupo.localToWorld(this.viewmodel.boca.clone());
+    // onde a mira (centro da tela) aponta: raio da câmera, sem contar as próprias paredes
+    const cam = new THREE.Vector3(), olhar = new THREE.Vector3();
+    this.camera.getWorldPosition(cam);
+    this.camera.getWorldDirection(olhar);
+    const alvo = this.raio(cam, olhar, c, 90, true)?.point || cam.clone().addScaledVector(olhar, 60);
+    // o tiro sai dos olhos da peça em direção a esse ponto
+    const primeira = this.fp > 0.6;
+    const origem = primeira ? cam : new THREE.Vector3(c.x, c.altura * 0.86, c.z - 0.25);
+    const frente = alvo.clone().sub(origem).normalize();
+    const arma = primeira ? this.viewmodel : c.mesh.userData.arma;
+    const boca = arma.grupo.localToWorld(arma.boca.clone());
+    // sem mirar (do quadril) o tiro abre mais
+    const abertura = c.arma.dispersao + (primeira ? 0 : c.arma.quadril);
     this.clarao(boca, true);
     if (c.arma.foguete) {
-      this.lancarFoguete(c, boca, frente);
+      this.lancarFoguete(c, boca, this.espalhar(frente, abertura));
     } else {
       let acertos = 0, cabeca = false, dano = 0;
       for (let i = 0; i < c.arma.tiros; i++) {
-        const dir = this.espalhar(frente, c.arma.dispersao);
+        const dir = this.espalhar(frente, abertura);
         const hit = this.raio(origem, dir, c);
         const fim = hit ? hit.point : origem.clone().addScaledVector(dir, 60);
         this.tracante(boca, fim, 0xfff1a8);
@@ -695,7 +728,10 @@ export class Tiroteio {
           cabeca ||= cab;
           dano += c.arma.dano * (cab ? RT.CABECA_MULT : 1);
           acertos++;
-        } else if (hit) this.faisca(hit.point);
+        } else if (hit) {
+          this.faisca(hit.point);
+          if (hit.bloco) this.danificarBloco(hit.bloco, c.arma.parede, hit.point);
+        }
       }
       if (acertos) this.ferir(this.ele, dano, cabeca, c);
     }
@@ -713,8 +749,8 @@ export class Tiroteio {
   }
 
   /** Raio contra paredes (de pé) e o inimigo de quem atira. Devolve { point, dono?, parede? } ou null. */
-  raio(origem, dir, atirador, distMax = 80) {
-    const alvos = this.paredes.filter((p) => p.vida > 0).map((p) => p.mesh);
+  raio(origem, dir, atirador, distMax = 80, semProprias = false) {
+    const alvos = this.paredes.filter((p) => !semProprias || p.lado !== atirador.lado).map((p) => p.grupo);
     const outro = atirador === this.eu ? this.ele : this.eu;
     if (!outro.caiu) alvos.push(outro.mesh);
     this.raycaster.set(origem, dir);
@@ -722,9 +758,9 @@ export class Tiroteio {
     const hits = this.raycaster.intersectObjects(alvos, true);
     for (const h of hits) {
       if (h.object === outro.mesh.userData.sombra) continue;
-      let o = h.object, parede = null;
-      while (o && !parede && !o.userData.dono) { parede = o.userData.parede || null; o = o.parent; }
-      if (parede) return { point: h.point, parede };
+      let o = h.object, bloco = null;
+      while (o && !bloco && !o.userData.dono) { bloco = o.userData.bloco || null; o = o.parent; }
+      if (bloco) return { point: h.point, parede: bloco.parede, bloco };
       if (h.object.userData.dono) return { point: h.point, dono: h.object.userData.dono };
     }
     return null;
@@ -762,9 +798,14 @@ export class Tiroteio {
     for (let i = 0; i < 14; i++) this.faisca(ponto, 0xff8a3d, 1.6);
     const raio = atirador.arma.foguete.raio;
     const alvo = atirador === this.eu ? this.ele : this.eu;
-    if (paredeAtingida) {
-      paredeAtingida.vida -= RT.DANO_FOGUETE_PAREDE;
-      this.danificarParede(paredeAtingida);
+    // arranca os blocos em volta da explosão (de qualquer parede)
+    const FP = RT.FOGUETE_PAREDE, pos = new THREE.Vector3();
+    for (const p of this.paredes) {
+      if (Math.abs(p.x - ponto.x) > PAREDE.larg / 2 + FP.raio || Math.abs(p.lado * Z_PAREDE - ponto.z) > FP.raio + 0.5) continue;
+      for (const b of [...p.blocos]) {
+        const d = b.mesh.getWorldPosition(pos).distanceTo(ponto);
+        if (d < FP.raio) this.danificarBloco(b, FP.dano * (1 - (d / FP.raio) * 0.65), null, ponto);
+      }
     }
     if (alvo.caiu) return;
     const centro = new THREE.Vector3(alvo.x, alvo.altura * 0.5, alvo.z);
@@ -775,24 +816,42 @@ export class Tiroteio {
     this.ferir(alvo, dano, false, atirador);
   }
 
-  danificarParede(p) {
-    if (p.vida <= 0) {
-      // desmorona em pedaços
-      const pos = p.mesh.position.clone();
-      this.cena.remove(p.mesh);
-      for (let i = 0; i < 10; i++) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(rnd(0.3, 0.7), rnd(0.3, 0.6), rnd(0.3, 0.5)), material(COR_PAREDE));
-        b.position.set(pos.x + rnd(-1, 1), rnd(0.3, 2), pos.z + rnd(-0.3, 0.3));
-        this.cena.add(b);
-        this.efeitos.push({ tipo: "entulho", m: b, v: new THREE.Vector3(rnd(-3, 3), rnd(2, 6), rnd(-3, 3)), t: 0, dur: 1.4 });
-      }
-      if (p.lado === 1) this.avisar("Sua parede caiu! Troque de cover", 1600);
-      this.atualizarHud();
-    } else {
-      p.mesh.material = material(0x50526a);
-      p.mesh.scale.y = 0.86;
-      p.mesh.position.y = (PAREDE.alt * 0.86) / 2;
+  /** Um bloco de parede apanha: racha, escurece e, zerado, cai abrindo uma brecha. */
+  danificarBloco(b, dano, ponto, origemExplosao = null) {
+    if (b.vida <= 0 || !dano) return;
+    b.vida -= dano;
+    const p = b.parede, m = b.mesh;
+    const pos = m.getWorldPosition(new THREE.Vector3());
+    // lasquinhas da cor da parede
+    const lascas = b.vida <= 0 ? 4 : dano >= 30 ? 2 : Math.random() < 0.5 ? 1 : 0;
+    for (let k = 0; k < lascas; k++) {
+      const t = b.vida <= 0 ? rnd(0.16, 0.3) : rnd(0.05, 0.1);
+      const q = new THREE.Mesh(new THREE.BoxGeometry(t, t, t), this.matBloco[1]);
+      q.position.copy(ponto || pos).add(new THREE.Vector3(rnd(-0.15, 0.15), rnd(-0.15, 0.15), 0));
+      const v = origemExplosao ? pos.clone().sub(origemExplosao).setY(0).normalize().multiplyScalar(rnd(3, 6))
+        : new THREE.Vector3(rnd(-1.5, 1.5), 0, -p.lado * rnd(0.5, 2.5));
+      v.y = rnd(1.5, 4);
+      this.cena.add(q);
+      this.efeitos.push({ tipo: "entulho", m: q, v, t: 0, dur: b.vida <= 0 ? 1.2 : 0.6 });
     }
+    if (b.vida > 0) {
+      const f = b.vida / RT.BLOCO_VIDA;
+      m.material = this.matBloco[f > 0.66 ? 0 : f > 0.33 ? 1 : 2];
+      // vai ficando "mordido"
+      const e = 0.82 + 0.18 * f;
+      m.scale.set(e, e, 0.9 + 0.1 * f);
+      m.rotation.z = (1 - f) * rnd(-0.12, 0.12);
+      return;
+    }
+    // caiu: some da parede e abre a brecha
+    p.grupo.remove(m);
+    p.blocos.splice(p.blocos.indexOf(b), 1);
+    p.protege = p.blocos.filter((x) => x.meio).length / p.nMeio;
+    if (!p.avisou && p.protege < RT.PAREDE_PROTEGE) {
+      p.avisou = true;
+      if (p.lado === 1) this.avisar("Sua parede está caindo! Troque de cover", 1600);
+    }
+    this.atualizarHud();
   }
 
   ferir(alvo, dano, cabeca, atirador) {
@@ -887,7 +946,7 @@ export class Tiroteio {
     this.dom.querySelectorAll(".tt-parede").forEach((b) => {
       const i = +b.dataset.parede;
       b.classList.toggle("ativa", i === c.parede);
-      b.classList.toggle("quebrada", this.paredes.find((p) => p.lado === 1 && p.i === i).vida <= 0);
+      b.classList.toggle("quebrada", this.paredes.find((p) => p.lado === 1 && p.i === i).protege < RT.PAREDE_PROTEGE);
     });
     if (inicio) this.dom.classList.add(`arma-${c.tipo}`);
   }
@@ -918,11 +977,11 @@ export class Tiroteio {
         if (seg <= 5 && seg > 0) somBip(false);
       }
       if (this.tempo <= 0) this.tempoEsgotado();
-      if (this.tiroPendente && this.podeAtirar(this.eu)) {
-        this.tiroPendente = false;
+      if ((this.atirando || this.tiroPendente) && this.podeAtirar(this.eu)) {
         this.tentarAtirar();
-        if (!this.atirando) this.voltarDoTiro();
-      } else if (this.atirando && this.eu.espera <= 0 && this.podeAtirar(this.eu)) this.tentarAtirar();
+        this.disparouNoAperto = true;
+        if (this.tiroPendente) { this.tiroPendente = false; this.voltarAoCover(); }
+      }
       if (this.tiroPendente && (!this.eu.espiar || this.eu.correndo)) this.tiroPendente = false;
       this.pensarBot(dt);
     }
@@ -966,8 +1025,11 @@ export class Tiroteio {
 
   posicionarCamera(dt) {
     const c = this.eu;
-    const querFp = c.espiar && !c.correndo && c.progresso > 0.55 && this.fase !== "fim";
+    const fora = c.espiar && !c.correndo && this.fase !== "fim";
+    const querFp = fora && this.ads && c.progresso > 0.55;
+    const querOmbro = fora && !this.ads;
     this.fp += ((querFp ? 1 : 0) - this.fp) * Math.min(1, dt * 12);
+    this.ombro += ((querOmbro ? 1 : 0) - this.ombro) * Math.min(1, dt * 9);
     const cam = this.camera;
     // terceira pessoa: atrás e acima do ombro, olhando para o lado do inimigo
     // alto o bastante para ver por cima da própria parede as paredes do inimigo
@@ -982,10 +1044,19 @@ export class Tiroteio {
     const lado = new THREE.Vector3().crossVectors(dirFp, new THREE.Vector3(0, 1, 0)).normalize();
     dirFp.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(lado, this.pitch)).normalize();
     const olharFp = fp.clone().add(dirFp);
+    // por cima do ombro (do lado em que a peça sai da parede): mesma direção da mira
+    const s = ESPIAR[c.parede];
+    const om = new THREE.Vector3(c.x + s * 1.05, c.altura + 1.0, c.z + 3.9);
+    const dirOm = this.baseAlvo.clone().sub(om).normalize().applyQuaternion(yawQ);
+    const ladoOm = new THREE.Vector3().crossVectors(dirOm, new THREE.Vector3(0, 1, 0)).normalize();
+    dirOm.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(ladoOm, this.pitch)).normalize();
+    const olharOm = om.clone().addScaledVector(dirOm, 12);
 
-    const k = this.fp;
-    cam.position.lerpVectors(tp, fp, k);
-    const olhar = new THREE.Vector3().lerpVectors(olharTp, olharFp, k);
+    const k = this.fp, ko = this.ombro * (1 - k);
+    const pos3 = new THREE.Vector3().lerpVectors(tp, om, ko);
+    const olhar3 = new THREE.Vector3().lerpVectors(olharTp, olharOm, ko);
+    cam.position.lerpVectors(pos3, fp, k);
+    const olhar = new THREE.Vector3().lerpVectors(olhar3, olharFp, k);
     cam.lookAt(olhar);
     if (this.tremor > 0) {
       cam.position.x += rnd(-1, 1) * this.tremor * 0.08;
@@ -996,11 +1067,14 @@ export class Tiroteio {
     const fov = this.fovPara(1 + (c.arma.zoom - 1) * k);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
     c.mesh.visible = k < 0.6;
-    this.viewmodel.grupo.visible = k > 0.6;
+    // mirando, a arma vai para o meio (abaixo da mira)
+    // só a escopeta aparece por baixo da mira (o resto é desenhado no CSS)
+    this.viewmodel.grupo.visible = k > 0.6 && c.tipo === "n";
     this.coice = Math.max(0, this.coice - dt * 8);
-    this.viewmodel.grupo.position.set(0.24, -0.24 - this.coice * 0.03, -0.5 + this.coice * 0.09);
+    this.viewmodel.grupo.position.set(0.07, -0.21 - this.coice * 0.03, -0.46 + this.coice * 0.09);
     this.viewmodel.grupo.rotation.x = this.coice * 0.18;
     this.dom.classList.toggle("mirando", k > 0.6);
+    this.dom.classList.toggle("quadril", ko > 0.6 && c.progresso > 0.5);
     this.dom.classList.toggle("zoom", k > 0.6 && c.arma.zoom > 3);
     this.dom.classList.toggle("exposto", c.progresso > 0.4 || c.correndo);
   }
@@ -1045,7 +1119,7 @@ export class Tiroteio {
     const b = this.ele, s = this.botEstado, ia = this.ia, eu = this.eu;
     if (b.caiu) return;
     s.t -= dt;
-    const paredeOk = (i) => this.paredes.find((p) => p.lado === -1 && p.i === i).vida > 0;
+    const paredeOk = (i) => this.paredes.find((p) => p.lado === -1 && p.i === i).protege >= RT.PAREDE_PROTEGE;
     const vejo = b.progresso > 0.6 && !b.correndo && this.enxerga(b, eu);
 
     if (s.modo === "cover") {
@@ -1075,7 +1149,7 @@ export class Tiroteio {
     if (this.podeAtirar(b)) {
       if (reagiu) this.botAtirar(true);
       else if (!vejo && b.progresso > 0.9 && Math.random() < dt * 1.2 && b.arma.foguete) this.botAtirar(false); // foguete na sua parede
-      else if (!vejo && b.progresso > 0.9 && Math.random() < dt * 0.9 && !b.arma.foguete) this.botAtirar(false); // tiro de "pressão" na parede
+      else if (!vejo && b.progresso > 0.9 && Math.random() < dt * 2.2 && !b.arma.foguete) this.botAtirar(false); // tiro de "pressão" na parede
     }
     const apanhou = s.danoNoEspiar > b.hpMax * 0.22;
     if (s.t <= 0 || b.municao === 0 || apanhou) {
@@ -1121,15 +1195,18 @@ export class Tiroteio {
         cabeca ||= cab;
         dano += b.arma.dano * (cab ? RT.CABECA_MULT : 1);
         if (i < 3) this.tracante(boca, peito.clone().add(new THREE.Vector3(rnd(-0.2, 0.2), rnd(-0.3, 0.4), 0)), 0xff7b7b);
-      } else if (i < 3) {
-        // erro: passa perto (ou bate na parede se você está escondido)
+      } else {
+        // erro: passa perto (ou bate na sua parede e vai quebrando ela)
         const quase = peito.clone().add(new THREE.Vector3(rnd(-1.2, 1.2), rnd(-0.6, 1.4), 0));
         const dir = quase.clone().sub(boca).normalize();
         const hit = this.raio(boca, dir, b);
-        const fim = hit && !hit.dono ? hit.point : quase.addScaledVector(dir, 6);
-        this.tracante(boca, fim, 0xff7b7b);
-        if (hit && !hit.dono) this.faisca(hit.point);
-        else if (mirando) somTom(rnd(2400, 3200), 0.05, 0.05, "sine"); // zunido passando perto
+        if (hit?.bloco) this.danificarBloco(hit.bloco, b.arma.parede, hit.point);
+        if (i < 3) {
+          const fim = hit && !hit.dono ? hit.point : quase.addScaledVector(dir, 6);
+          this.tracante(boca, fim, 0xff7b7b);
+          if (hit && !hit.dono) this.faisca(hit.point);
+          else if (mirando) somTom(rnd(2400, 3200), 0.05, 0.05, "sine"); // zunido passando perto
+        }
       }
     }
     if (dano) this.ferir(eu, dano, cabeca, b);
@@ -1153,7 +1230,7 @@ export class Tiroteio {
     this.fase = "luta";
     this.dom.classList.add("lutando");
     setTimeout(() => this.dom?.classList.add("sem-intro"), 500);
-    this.avisar(matchMedia("(pointer: coarse)").matches ? "Segure MIRAR para sair do cover e atirar" : "Botão direito (ou Espaço) para mirar · clique para atirar", 2600);
+    this.avisar(matchMedia("(pointer: coarse)").matches ? "Segure ATIRAR para sair atirando · toque MIRAR para mirar pela arma" : "Segure o botão direito para mirar · clique esquerdo para atirar", 2600);
   }
 
   tempoEsgotado() {

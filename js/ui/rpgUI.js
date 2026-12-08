@@ -109,8 +109,10 @@ export function abrirRegrasTPS() {
       <ul>
         <li><b>Contra-ataques ⚔:</b> cada lado começa com ${REGRAS_RPG.CONTRA_INICIAL}. A cada ${REGRAS_RPG.INVESTIDAS_POR_CONTRA} investidas você ganha mais 1. Quando atacarem uma peça sua, gaste 1 para partir para o tiroteio em vez de deixar capturar.</li>
         <li><b>Cover:</b> cada lado tem 3 paredes. Toque ◀ ● ▶ para correr até outra — no caminho você fica exposto.</li>
-        <li><b>Mirar:</b> para atirar você precisa <b>sair do cover</b>. A câmera vai para a primeira pessoa e aí você também pode levar tiro. Atire e volte!</li>
-        <li><b>Tiro na cabeça</b> dá ×${REGRAS_TPS.CABECA_MULT} de dano. A bazuca quebra paredes.</li>
+        <li><b>Atirar:</b> segure ATIRAR e a peça sai do cover atirando, com a câmera por cima do ombro. Solte e ela volta.</li>
+        <li><b>Mirar:</b> toque MIRAR (no PC, segure o botão direito) para mirar em primeira pessoa pela mira da arma: mais precisão, mas você fica exposto.</li>
+        <li><b>Tiro na cabeça</b> dá ×${REGRAS_TPS.CABECA_MULT} de dano.</li>
+        <li><b>Paredes quebram:</b> todo tiro lasca o bloco que acerta e, com tiros o bastante, abre brechas: dá para atirar por elas (e levar tiro também). Rifle e revólver furam rápido, a escopeta esburaca, a bazuca arranca um pedaço.</li>
         <li>Quem zerar a vida cai. A vida que sobrar fica na peça (não volta). Em ${REGRAS_TPS.TEMPO}s, se ninguém cair, perde quem tem menos vida.</li>
         <li>Atacante vence → toma a casa. Defesa vence → o atacante morre. Se um <b>rei</b> cair, o dono perde a partida.</li>
       </ul>

@@ -1886,19 +1886,73 @@ html.leve .status[data-tipo="xeque"] { animation: status-pop .45s var(--mola); b
   background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.2); }
 .tt-tempo.acabando { color: var(--vermelho); animation: tt-pisca .5s infinite alternate; }
 
-/* mira */
-.tt-mira { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .15s; }
+/* mira: pontinho em terceira pessoa (atirando sem mirar) */
+.tt-ponto { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 0 1.5px rgba(0,0,0,.7); pointer-events: none; opacity: 0; transition: opacity .15s; }
+.tt-ponto::after { content: ""; position: absolute; left: -10px; top: -10px; width: 22px; height: 22px; border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,.5); box-shadow: 0 0 2px rgba(0,0,0,.6); }
+.tiroteio.quadril .tt-ponto { opacity: 1; }
+
+/* mira pela arma (primeira pessoa): cada arma tem a sua. Tudo parte do centro da tela. */
+.tt-mira { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity .15s; }
 .tiroteio.mirando .tt-mira { opacity: 1; }
-.tt-mira i { position: absolute; background: #fff; box-shadow: 0 0 3px #000; }
-.tt-mira i:nth-child(1) { left: 16px; top: 0; width: 2px; height: 10px; }
-.tt-mira i:nth-child(2) { left: 16px; bottom: 0; width: 2px; height: 10px; }
-.tt-mira i:nth-child(3) { top: 16px; left: 0; height: 2px; width: 10px; }
-.tt-mira i:nth-child(4) { top: 16px; right: 0; height: 2px; width: 10px; }
-.tiroteio.arma-n .tt-mira { width: 70px; height: 70px; border: 2px dashed rgba(255,255,255,.7); border-radius: 50%; }
-.tiroteio.arma-n .tt-mira i { display: none; }
-.tiroteio.zoom .tt-mira { width: 100vmax; height: 100vmax; border-radius: 50%; box-shadow: 0 0 0 100vmax rgba(0,0,0,.88); }
-.tiroteio.zoom .tt-mira i:nth-child(1), .tiroteio.zoom .tt-mira i:nth-child(2) { left: calc(50% - 1px); height: 50%; width: 2px; background: rgba(0,0,0,.8); box-shadow: none; }
-.tiroteio.zoom .tt-mira i:nth-child(3), .tiroteio.zoom .tt-mira i:nth-child(4) { top: calc(50% - 1px); width: 50%; height: 2px; background: rgba(0,0,0,.8); box-shadow: none; }
+.tt-mira.coice { animation: tt-coice .14s ease-out; }
+@keyframes tt-coice { 30% { transform: translateY(-9px); } }
+/* a mira escurece a volta da tela: o topo (vida, tempo) fica por cima */
+.tiroteio .tt-topo { z-index: 3; }
+.tt-mira i { position: absolute; display: none; }
+
+/* pistola e revólver: alça e massa (3 pontos) em cima do ferrolho */
+.mira-ferro i { display: block; }
+.mira-ferro i:nth-child(1) { left: -4px; top: 0; width: 8px; height: 40px; background: linear-gradient(90deg, #1d1e25, #3a3c46, #1d1e25); border-radius: 2px 2px 0 0; }
+.mira-ferro i:nth-child(2) { left: -3px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: #7dff9a; box-shadow: 0 0 6px #7dff9a; }
+.mira-ferro i:nth-child(3), .mira-ferro i:nth-child(4) { top: 9px; width: 30px; height: 34px; background: linear-gradient(#2a2b33, #17181d); }
+.mira-ferro i:nth-child(3) { left: -42px; border-radius: 6px 1px 0 0; }
+.mira-ferro i:nth-child(4) { left: 12px; border-radius: 1px 6px 0 0; }
+.mira-ferro i:nth-child(3)::after, .mira-ferro i:nth-child(4)::after { content: ""; position: absolute; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.mira-ferro i:nth-child(3)::after { right: 6px; }
+.mira-ferro i:nth-child(4)::after { left: 6px; }
+.mira-ferro i:nth-child(5) { left: -60px; top: 42px; width: 120px; height: 50vh; background: linear-gradient(90deg, #121318, #2c2e37 50%, #121318);
+  clip-path: polygon(10% 0, 90% 0, 100% 100%, 0 100%); }
+.arma-k .mira-ferro i:nth-child(5) { background: linear-gradient(90deg, #6d5212, #d8a62a 50%, #6d5212); }
+
+/* escopeta: trilho com a conta na ponta + roda da abertura dos bagos */
+.mira-conta i:nth-child(-n+3) { display: block; }
+.mira-conta i:nth-child(1) { left: -11px; top: 5px; width: 22px; height: 46vh; background: linear-gradient(90deg, #17181d, #383a44, #17181d);
+  clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); }
+.mira-conta i:nth-child(2) { left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #f1c95b; box-shadow: 0 0 6px #f1c95b, 0 0 0 1px #000; }
+.mira-conta i:nth-child(3) { left: -56px; top: -56px; width: 112px; height: 112px; border-radius: 50%; border: 2px dashed rgba(255,255,255,.45); }
+
+/* bazuca: mira holográfica verde */
+.mira-verde i { display: block; }
+.mira-verde i:nth-child(1) { left: -24vmin; top: -24vmin; width: 48vmin; height: 48vmin; border-radius: 50%; border: 12px solid #1b261d;
+  box-shadow: 0 0 0 3px #33443a, 0 0 0 100vmax rgba(0,0,0,.35), inset 0 0 30px rgba(80,255,140,.15); background: rgba(90,255,140,.05); }
+.mira-verde i:nth-child(2) { left: -36px; top: -36px; width: 72px; height: 72px; border-radius: 50%; border: 2px solid #4dff88; box-shadow: 0 0 6px #4dff88; }
+.mira-verde i:nth-child(3) { left: -7px; top: -4px; width: 14px; height: 14px; border-left: 3px solid #4dff88; border-top: 3px solid #4dff88;
+  transform: rotate(45deg); filter: drop-shadow(0 0 3px #4dff88); }
+.mira-verde i:nth-child(4) { left: -12px; top: 46px; width: 24px; height: 32px; background: repeating-linear-gradient(#4dff88 0 2px, transparent 2px 10px); opacity: .85; }
+.mira-verde i:nth-child(5) { left: -74px; top: -1px; width: 148px; height: 2px; background: linear-gradient(90deg, #4dff88 0 30px, transparent 30px 118px, #4dff88 118px); }
+
+/* fuzil: red dot */
+.mira-red i:nth-child(-n+3) { display: block; }
+.mira-red i:nth-child(1) { left: -20vmin; top: -20vmin; width: 40vmin; height: 40vmin; border-radius: 50%; border: 14px solid #17181e;
+  box-shadow: 0 0 0 3px #2d2f39, 0 0 0 100vmax rgba(0,0,0,.25), inset 0 0 40px rgba(120,180,255,.18);
+  background: radial-gradient(rgba(140,200,255,.03), rgba(140,200,255,.12)); }
+.mira-red i:nth-child(2) { left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: #ff2d2d; box-shadow: 0 0 8px 2px rgba(255,40,40,.85); }
+.mira-red i:nth-child(3) { left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid rgba(255,60,60,.6); }
+
+/* rifle: luneta de precisão */
+.mira-luneta i:nth-child(-n+4) { display: block; }
+.mira-luneta i:nth-child(1) { left: -46vmin; top: -46vmin; width: 92vmin; height: 92vmin; border-radius: 50%;
+  box-shadow: 0 0 0 100vmax #000, inset 0 0 50px 18px rgba(0,0,0,.75); }
+.mira-luneta i:nth-child(1)::before, .mira-luneta i:nth-child(1)::after { content: ""; position: absolute; left: calc(50% - 3px); width: 6px; height: 26%; background: #000; }
+.mira-luneta i:nth-child(1)::before { top: 0; }
+.mira-luneta i:nth-child(1)::after { bottom: 0; }
+.mira-luneta i:nth-child(2) { left: -1px; top: -46vmin; width: 2px; height: 92vmin; background: rgba(0,0,0,.85); }
+.mira-luneta i:nth-child(3) { left: -46vmin; top: -1px; width: 92vmin; height: 2px;
+  background: linear-gradient(90deg, #000 0 24%, rgba(0,0,0,.85) 24% 76%, #000 76%); box-shadow: 0 -2px 0 transparent; }
+.mira-luneta i:nth-child(4) { left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 4px #ff3b3b; }
+
 .tt-marca { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%) rotate(45deg); pointer-events: none; opacity: 0; }
 .tt-marca::before, .tt-marca::after { content: ""; position: absolute; background: #fff; }
 .tt-marca::before { left: 14px; top: 0; width: 3px; height: 30px; }
@@ -1917,7 +1971,7 @@ html.leve .status[data-tipo="xeque"] { animation: status-pop .45s var(--mola); b
 .tt-controles { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
   padding: 0 14px calc(16px + var(--seguro-baixo)); pointer-events: none; opacity: 0; transition: opacity .3s; }
 .tiroteio.lutando .tt-controles { opacity: 1; }
-.tiroteio.acabou .tt-controles, .tiroteio.acabou .tt-mira { opacity: 0 !important; }
+.tiroteio.acabou .tt-controles, .tiroteio.acabou .tt-mira, .tiroteio.acabou .tt-ponto { opacity: 0 !important; }
 .tt-esquerda, .tt-direita { display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
 .tt-esquerda { align-items: flex-start; }
 .tt-direita { align-items: flex-end; }
@@ -1927,7 +1981,7 @@ html.leve .status[data-tipo="xeque"] { animation: status-pop .45s var(--mola); b
 .tt-btn:active { transform: scale(.92); }
 .tt-btn span { font-size: 11px; letter-spacing: .06em; }
 .tt-mirar { width: 82px; height: 82px; border-radius: 50%; font-size: 26px; line-height: 1; }
-.tiroteio.mirando .tt-mirar { background: rgba(255, 209, 102, .4); border-color: var(--ouro); }
+.tt-mirar.ativa { background: rgba(255, 209, 102, .4); border-color: var(--ouro); }
 .tt-atirar { width: 96px; height: 96px; border-radius: 50%; font-size: 30px; line-height: 1; background: rgba(255, 77, 109, .45); border-color: rgba(255, 120, 140, .8); }
 .tt-recarregar { width: 48px; height: 48px; border-radius: 50%; font-size: 20px; }
 .tt-paredes { display: flex; gap: 8px; }
