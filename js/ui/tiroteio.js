@@ -531,15 +531,16 @@ export class Tiroteio {
     tela.addEventListener("contextmenu", (e) => e.preventDefault());
     tela.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse") {
-        // como FPS: segura o direito para mirar, clica o esquerdo para atirar
-        if (e.button === 2) { this.entrarMira(); this.travarPonteiro(); }
-        else if (e.button === 0) { this.travarPonteiro(); this.apertarGatilho(); }
+        this.mouseNaTela = true;
+        this.botoesMouse(e);
         return;
       }
       if (!this.ptrArrasto) this.ptrArrasto = { id: e.pointerId, x: e.clientX, y: e.clientY };
     });
     this.onMove = (e) => {
       if (e.pointerType === "mouse") {
+        // apertar/soltar um botão com outro já apertado chega aqui (não em pointerdown/up)
+        if (this.mouseNaTela) this.botoesMouse(e);
         if (!this.eu.espiar) return;
         const dx = document.pointerLockElement ? e.movementX : e.movementX || 0;
         const dy = document.pointerLockElement ? e.movementY : e.movementY || 0;
@@ -553,8 +554,7 @@ export class Tiroteio {
     };
     this.onUp = (e) => {
       if (e.pointerType === "mouse") {
-        if (e.button === 2) this.soltarMira();
-        if (e.button === 0) this.soltarGatilho();
+        if (this.mouseNaTela) this.botoesMouse(e);
         return;
       }
       if (this.ptrArrasto?.id === e.pointerId) this.ptrArrasto = null;
@@ -582,6 +582,22 @@ export class Tiroteio {
     addEventListener("resize", this.redimensionar);
     this.onVisivel = () => { this.ultimo = performance.now(); };
     document.addEventListener("visibilitychange", this.onVisivel);
+  }
+
+  /**
+   * Mouse como FPS: segura o direito para mirar, clica o esquerdo para atirar.
+   * Compara os botões apertados agora (e.buttons) com os de antes, porque o
+   * navegador não dispara pointerdown para o segundo botão de um "acorde".
+   */
+  botoesMouse(e) {
+    const agora = e.buttons ?? 0, antes = this.botoes || 0;
+    this.botoes = agora;
+    const ESQ = 1, DIR = 2;
+    if ((agora & DIR) && !(antes & DIR)) { this.entrarMira(); this.travarPonteiro(); }
+    if ((agora & ESQ) && !(antes & ESQ)) { this.travarPonteiro(); this.apertarGatilho(); }
+    if (!(agora & ESQ) && (antes & ESQ)) this.soltarGatilho();
+    if (!(agora & DIR) && (antes & DIR)) this.soltarMira();
+    if (!agora) this.mouseNaTela = false;
   }
 
   desligarControles() {
