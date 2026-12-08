@@ -219,7 +219,7 @@ body.pronto .modo + .modo { animation-delay: .35s; }
 .modo h2 { font-family: var(--fonte-titulo); margin: 16px 0 6px; font-size: 26px; }
 /* capa ilustrada no topo do card, de borda a borda */
 .modo-capa {
-  display: block; width: calc(100% + 52px); max-width: none; height: auto; aspect-ratio: 2 / 1; object-fit: cover;
+  display: block; width: calc(100% + 52px) !important; max-width: none; height: auto !important; aspect-ratio: 2 / 1; object-fit: cover;
   margin: -26px -26px 0; border-bottom: 1px solid var(--borda); position: relative;
   transition: transform .5s var(--mola), filter .35s; transform-origin: 50% 60%;
 }
