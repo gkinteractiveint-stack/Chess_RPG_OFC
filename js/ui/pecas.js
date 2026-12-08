@@ -17,10 +17,26 @@
  */
 import { enfeite } from "./enfeites.js";
 
-let estiloAtual = ""; // enfeite do estilo de peças equipado ("" = nenhum)
+let estiloAtual = ""; // enfeite do estilo de peças equipado ("" = nenhum; "sprite:pasta" = peças em imagem)
 
 /** perfil.js avisa qual enfeite usar nas próximas peças desenhadas. */
 export function definirEstiloPecas(estilo) { estiloAtual = estilo || ""; }
+
+/** O "estilo" de desenho de um item de peças da loja (enfeite ou peças em imagem). */
+export function estiloDoItemPecas(item) {
+  return item?.sprite ? `sprite:${item.sprite}` : item?.enfeite || "";
+}
+
+/**
+ * Peças em imagem (skins da loja). As duas cores vão no mesmo <svg> e o CSS mostra
+ * a do lado (.brancas/.pretas no pai), como já acontece com as cores das peças.
+ * As imagens são quadradas e na mesma escala dentro de cada skin; "meet" encaixa
+ * sem esticar e o pé fica sempre na mesma linha (Y máx.).
+ */
+function svgSprite(tipo, pasta) {
+  const img = (cor) => `<image class="pc-sprite pc-sprite-${cor}" href="assets/skins/${pasta}/${cor}${tipo}.webp" x="4" y="4" width="92" height="92" preserveAspectRatio="xMidYMax meet"/>`;
+  return `<svg viewBox="0 0 100 100" class="peca-svg peca-sprite sprite-${pasta}" aria-hidden="true">${img("b")}${img("p")}</svg>`;
+}
 
 /** Pedestal comum (base + anel), desenhado primeiro, atrás do corpo.
  *  .pc-pe: em estilos com estampa (bandeiras, camuflado) o pé fica liso, na cor do lado. */
@@ -92,6 +108,10 @@ const DESENHOS = {
  * @param {string} [estilo]  enfeite a desenhar (padrão: o do estilo equipado)
  */
 export function svgPeca(tipo, estilo = estiloAtual) {
+  if (estilo?.startsWith("sprite:")) {
+    if ("pnbrqk".includes(tipo) && tipo.length === 1) return svgSprite(tipo, estilo.slice(7));
+    estilo = ""; // peça de variante sem imagem: desenho vetorial normal
+  }
   const desenho = DESENHOS[tipo] ?? `
     <circle class="pc-corpo" cx="50" cy="52" r="32"/>
     <text x="50" y="64" text-anchor="middle" font-size="34" font-weight="700" class="pc-letra">${String(tipo).toUpperCase()}</text>`;

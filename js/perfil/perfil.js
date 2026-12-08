@@ -14,7 +14,7 @@
  * por definirSincronizador() e devolve o perfil da conta com substituirPerfil().
  */
 import { ITEM, ITENS, PADRAO, RECOMPENSAS } from "./catalogo.js";
-import { definirEstiloPecas } from "../ui/pecas.js";
+import { definirEstiloPecas, estiloDoItemPecas } from "../ui/pecas.js";
 
 const CHAVE = "xadrez.perfil";
 const MAX_HISTORICO = 20;
@@ -533,6 +533,8 @@ const TEXTURAS = {
  * miniatura na loja: a variável mais próxima vence). Sempre o conjunto
  * COMPLETO da categoria, para trocar de item não deixar sobra do anterior.
  */
+const urlCompleta = (u) => (typeof document === "undefined" ? u : new URL(u, document.baseURI).href);
+
 export function varsDoItem(item) {
   if (!item) return {};
   switch (item.cat) {
@@ -541,6 +543,8 @@ export function varsDoItem(item) {
       return {
         "--casa-clara": item.clara, "--casa-escura": item.escura,
         "--casa-tex-clara": t ? svgUrl(t[0]) : "none", "--casa-tex-escura": t ? svgUrl(t[1]) : "none",
+        // endereço completo: url() relativo em variável CSS seria lido a partir de css/
+        "--tab-imagem": item.imagem ? `url('${urlCompleta(item.imagem)}')` : "none", // aspas simples: vai também em style="…"
       };
     }
     case "pecas": {
@@ -573,7 +577,9 @@ export function aplicarVisual() {
   for (const cat of ["tabuleiro", "pecas", "arena"]) {
     for (const [k, v] of Object.entries(varsDoItem(equipado(cat)))) raiz.setProperty(k, v);
   }
-  definirEstiloPecas(equipado("pecas").enfeite);
+  definirEstiloPecas(estiloDoItemPecas(equipado("pecas")));
+  // tabuleiro com foto: as casas ficam transparentes e a foto aparece por baixo
+  document.documentElement.classList.toggle("tab-com-imagem", !!equipado("tabuleiro").imagem);
   // tabuleiro e tela inicial redesenham as peças com o enfeite novo
   document.dispatchEvent(new Event("visual-mudou"));
 }

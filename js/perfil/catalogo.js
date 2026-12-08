@@ -19,9 +19,11 @@ export const CATEGORIAS = [
  * Itens. Campos por categoria:
  *   tabuleiro: clara, escura                  (cores das casas)
  *              textura?  "camo" | "pedra" | "risca" | "grama" | "sakura" | "bizarro" | "doce"  (desenho por cima das casas)
+ *              imagem?   foto das 64 casas (assets/skins/…), no lugar das cores; mini = miniatura da loja
  *   pecas:     brancas[3], pretas[3], joiaB, joiaP  (gradientes do corpo e das joias)
  *              enfeite?  "rosto" | "anime" | "medieval" | "soldado" | "mafia" | "bizarro"  (desenhos por cima, enfeites.js)
  *              padrao?   "camo" | "risca" | "bandeira"  (estampa no corpo; bandeira usa bandeiras: [das brancas, das pretas])
+ *              sprite?   pasta em assets/skins com as peças em imagem (bp.webp … pk.webp): troca o desenho todo
  *   arena:     ceu[5], monte, chao[2], lua[3]  (céu de cima para baixo, morros, chão, lua/sol)
  *              cena?     cenário e partículas (ui/cenas.js)
  *   avatar:    emoji  (ou foto: true = a foto que o jogador enviou)
@@ -44,6 +46,8 @@ export const ITENS = [
   { id: "tab-pedra", cat: "tabuleiro", nome: "Pedra do Castelo", preco: 240, clara: "#d8d1c2", escura: "#71695a", textura: "pedra" },
   { id: "tab-sakura", cat: "tabuleiro", nome: "Sakura", preco: 260, clara: "#ffe6f1", escura: "#e58db6", textura: "sakura" },
   { id: "tab-mafia", cat: "tabuleiro", nome: "Terno da Máfia", preco: 280, clara: "#c4c4c4", escura: "#474747", textura: "risca" },
+  { id: "tab-madeira-torneio", cat: "tabuleiro", nome: "Madeira de Torneio", preco: 400, clara: "#e9d2a6", escura: "#6e4529",
+    imagem: "assets/skins/tab-madeira.webp", mini: "assets/skins/tab-madeira-mini.webp" },
   { id: "tab-bizarro", cat: "tabuleiro", nome: "Ameaça Bizarra", preco: 350, clara: "#ffe066", escura: "#7d3cb0", textura: "bizarro" },
 
   /* ---------------- peças ---------------- */
@@ -79,6 +83,12 @@ export const ITENS = [
     brancas: ["#f4f4f4", "#c2c2c2", "#808080"], pretas: ["#6e6e6e", "#3c3c3c", "#151515"], joiaB: ["#fff", "#e8e8e8", "#9a9a9a"], joiaP: ["#fff", "#c9c9c9", "#5a5a5a"] },
   { id: "pc-anime", cat: "pecas", nome: "Anime Brilhante", preco: 480, enfeite: "anime",
     brancas: ["#ffffff", "#ffd6ec", "#f28dc0"], pretas: ["#9fb4ff", "#5054d6", "#1f1b6e"], joiaB: ["#fff", "#fff3a8", "#ffb800"], joiaP: ["#fff", "#a8fff0", "#18c9b0"] },
+  { id: "pc-artdeco", cat: "pecas", nome: "Art Déco", preco: 320, sprite: "deco",
+    brancas: ["#fffaf0", "#f3e3c3", "#c9a36e"], pretas: ["#6d5a9c", "#3a2f5c", "#1c1630"], joiaB: ["#fff", "#5fe0d0", "#1a9c8c"], joiaP: ["#fff", "#ffc56b", "#c98a00"] },
+  { id: "pc-madeira-classica", cat: "pecas", nome: "Madeira Clássica", preco: 400, sprite: "madeira",
+    brancas: ["#fff3dc", "#e2c08a", "#b08850"], pretas: ["#55524f", "#2a2826", "#0e0d0c"], joiaB: ["#fff", "#e2c08a", "#b08850"], joiaP: ["#fff", "#8a8580", "#2a2826"] },
+  { id: "pc-marmore-real", cat: "pecas", nome: "Mármore Real", preco: 500, sprite: "pedra",
+    brancas: ["#ffffff", "#ece6da", "#bdb3a1"], pretas: ["#5f646c", "#2e3238", "#101215"], joiaB: ["#fff", "#e3c27a", "#9a7a30"], joiaP: ["#fff", "#e3c27a", "#9a7a30"] },
   { id: "pc-bizarro", cat: "pecas", nome: "Ameaça Bizarra", preco: 550, enfeite: "bizarro",
     brancas: ["#fff7b0", "#ffcb3d", "#e07800"], pretas: ["#e7adff", "#9d33d8", "#3e0a66"], joiaB: ["#fff", "#ff5fa2", "#b3005c"], joiaP: ["#fff", "#5ff2ff", "#008fb3"] },
 

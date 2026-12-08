@@ -264,6 +264,9 @@ body.pronto .modo + .modo { animation-delay: .35s; }
   box-shadow: 0 0 0 2px rgba(0,0,0,.35);
 }
 .casa { position: relative; }
+/* tabuleiro com foto (loja): a foto das 64 casas fica por baixo e as casas ficam transparentes */
+.tab-casas { background: var(--tab-imagem, none) 0 0 / 100% 100% no-repeat; }
+html.tab-com-imagem .tab-casas .casa.clara, html.tab-com-imagem .tab-casas .casa.escura { background: none; }
 /* --casa-tex-*: textura do tabuleiro comprado na loja (desenho por cima da cor) */
 .casa.clara { background: var(--casa-tex-clara, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-clara) 70%, #fff), var(--casa-clara)); }
 .casa.escura { background: var(--casa-tex-escura, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-escura) 88%, #fff), var(--casa-escura)); }
@@ -329,6 +332,13 @@ body.pronto .modo + .modo { animation-delay: .35s; }
 .peca.selecionada .peca-svg { filter: drop-shadow(0 10px 6px rgba(0,0,0,.35)) drop-shadow(0 0 8px rgba(46,230,160,.9)); }
 .peca.arrastando .peca-corpo { transform: translateY(-14%) scale(1.3); }
 .peca.arrastando .peca-svg { filter: drop-shadow(0 18px 10px rgba(0,0,0,.4)) drop-shadow(0 0 10px rgba(46,230,160,.8)); }
+
+/* Peças em imagem (skins da loja): o <svg> traz as duas cores e mostra a do lado */
+.pc-sprite-p { display: none; }
+.pretas .pc-sprite-p { display: inline; }
+.pretas .pc-sprite-b { display: none; }
+/* peças escuras realistas: um contorno claro bem leve para não sumirem nas casas escuras */
+.pretas .sprite-madeira, .pretas .sprite-pedra { filter: drop-shadow(0 0 1.2px rgba(255, 240, 220, .45)) drop-shadow(0 3px 2px rgba(0,0,0,.45)); }
 
 /* Cores das peças (valem no tabuleiro, no painel, no splash e nos menus) */
 .pc-corpo { stroke-width: 2.4; stroke-linejoin: round; }
@@ -1547,6 +1557,8 @@ body.com-perfil { overflow: hidden; }
 .vit-tabuleiro { position: relative; width: 78%; aspect-ratio: 1; display: grid; grid-template-columns: repeat(4, 1fr); border-radius: 6px; overflow: hidden; box-shadow: 0 6px 14px rgba(0,0,0,.4); }
 .vit-tabuleiro i.clara { background: var(--casa-tex-clara, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-clara) 70%, #fff), var(--casa-clara)); }
 .vit-tabuleiro i.escura { background: var(--casa-tex-escura, none) 0 0 / 100% 100%, linear-gradient(135deg, color-mix(in srgb, var(--casa-escura) 88%, #fff), var(--casa-escura)); }
+.vit-tabuleiro.com-imagem { background: var(--vit-imagem) 0 0 / 200% 200% no-repeat; }
+.vit-tabuleiro.com-imagem i { background: none !important; }
 .vit-tabuleiro .peca-estatica { position: absolute; width: 25%; height: 25%; }
 .vit-tabuleiro .brancas { left: 25%; top: 50%; } .vit-tabuleiro .pretas { left: 50%; top: 25%; }
 .vit-pecas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; width: 74%; }

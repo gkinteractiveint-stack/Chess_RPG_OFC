@@ -13,7 +13,7 @@ import {
 } from "../perfil/perfil.js";
 import { escolherFoto } from "./recorteFoto.js";
 import { estadoNuvem, aoMudarNuvem, entrarComGoogle, sairDaConta } from "../perfil/nuvem.js";
-import { svgPeca } from "./pecas.js";
+import { svgPeca, estiloDoItemPecas } from "./pecas.js";
 import { cenaHtml } from "./cenas.js";
 import { modoGraficos, definirModoGraficos } from "./desempenho.js";
 import { tocar } from "./som.js";
@@ -336,13 +336,16 @@ function vitrine(i) {
   switch (i.cat) {
     case "tabuleiro": {
       const casas = Array.from({ length: 16 }, (_, k) => `<i class="${(k + Math.floor(k / 4)) % 2 ? "escura" : "clara"}"></i>`).join("");
-      return `<div class="vit-tabuleiro" style="${estilo}">${casas}
+      const foto = i.imagem ? ` com-imagem" style="${estilo};--vit-imagem:url('${new URL(i.mini || i.imagem, document.baseURI).href}')` : `" style="${estilo}`;
+      return `<div class="vit-tabuleiro${foto}">${casas}
         <span class="peca-estatica brancas">${svgPeca("n")}</span><span class="peca-estatica pretas">${svgPeca("q")}</span></div>`;
     }
-    case "pecas":
+    case "pecas": {
+      const est = estiloDoItemPecas(i);
       return `<div class="vit-pecas" style="${estilo}">
-        <span class="peca-estatica brancas">${svgPeca("k", i.enfeite || "")}</span><span class="peca-estatica brancas">${svgPeca("p", i.enfeite || "")}</span>
-        <span class="peca-estatica pretas">${svgPeca("n", i.enfeite || "")}</span><span class="peca-estatica pretas">${svgPeca("q", i.enfeite || "")}</span></div>`;
+        <span class="peca-estatica brancas">${svgPeca("k", est)}</span><span class="peca-estatica brancas">${svgPeca("p", est)}</span>
+        <span class="peca-estatica pretas">${svgPeca("n", est)}</span><span class="peca-estatica pretas">${svgPeca("q", est)}</span></div>`;
+    }
     case "arena":
       return `<div class="vit-arena" style="${estilo}"><i class="ceu"></i><i class="lua"></i><i class="monte"></i>${cenaHtml(i.cena)}<i class="chao"></i></div>`;
     case "avatar": {

@@ -8,5 +8,7 @@ import { cpSync, rmSync, mkdirSync } from "node:fs";
 const ITENS = ["index.html", "css", "js", "assets", "vendor"];
 rmSync("www", { recursive: true, force: true });
 mkdirSync("www");
-for (const i of ITENS) cpSync(i, `www/${i}`, { recursive: true });
+// as folhas originais das skins (assets/teste-sprites-xadrez) não vão: o jogo usa os recortes em assets/skins
+const fora = (src) => !src.replaceAll("\\", "/").includes("assets/teste-sprites-xadrez");
+for (const i of ITENS) cpSync(i, `www/${i}`, { recursive: true, filter: fora });
 console.log(`✔ www/ pronto (${ITENS.join(", ")})`);
