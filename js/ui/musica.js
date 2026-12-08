@@ -57,9 +57,12 @@ function audioDe(tipo) {
   return a;
 }
 
-/** Começa a baixar as duas faixas (chame quando uma partida RPG começar). */
-export function precarregarMusica() {
-  try { baixar("normal"); baixar("rei"); } catch { /* sem áudio */ }
+/** Começa a baixar as faixas de batalha (chame quando uma partida RPG ou TPS começar). */
+export function precarregarMusica(tps = false) {
+  try {
+    if (tps) baixar("tps");
+    else { baixar("normal"); baixar("rei"); }
+  } catch { /* sem áudio */ }
 }
 
 /* ------------------------------------------------ música do tabuleiro */
@@ -115,7 +118,7 @@ function rampa(audio, alvo, ms) {
   });
 }
 
-/** Toca a música de batalha ("normal" ou "rei") do começo. */
+/** Toca a música de batalha ("normal", "rei" ou "tps") do começo. */
 export function tocarBatalha(tipo = "normal") {
   pararMusica(0);
   pausarMusicaTabuleiro();

@@ -89,7 +89,7 @@ export class PartidaLocal {
     this.tiroteio = null;
     this.motor = new MotorPartida({ regrasId: variante, tempo });
     const regras = this.motor.regras;
-    if (regras.batalha || regras.duelo) precarregarMusica();
+    if (regras.batalha || regras.duelo) precarregarMusica(Boolean(regras.duelo));
     tocarMusicaTabuleiro();
     this.pecasIniciais = regras.pecas(regras.estadoInicial());
     this.fimMostrado = false;

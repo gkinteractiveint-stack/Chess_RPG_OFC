@@ -448,7 +448,7 @@ export class Tiroteio {
     document.body.classList.add("em-batalha", "em-tiroteio");
     this.dom = raiz;
     pararMusica(300);
-    tocarBatalha(d.a.tipo === "k" || d.b.tipo === "k" ? "real" : "normal");
+    tocarBatalha("tps");
   }
 
   desmontarDom() {

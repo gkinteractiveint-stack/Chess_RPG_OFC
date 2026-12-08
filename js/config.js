@@ -38,6 +38,8 @@ export const CONFIG = {
     // (o arquivo tem silêncio depois disso, que não precisamos esperar).
     normal: { src: "assets/musica/Combate_pecas_normais.mp3", loop: 0, fanfare: 173, fim: 178.3 },
     rei: { src: "assets/musica/Combate_rei_envolvido.mp3", loop: 0, fanfare: 173, fim: 178.3 },
+    // Chess TPS: sem fanfarra; o som some aos 166s, então volta ao começo antes disso
+    tps: { src: "assets/musica/Confronto_TPS.mp3", loop: 0, fanfare: 166, fim: 177.4 },
   },
   /** Online: segundos para decidir um confronto / escolher a ação na batalha.
    *  Se acabar, o host decide sozinho (deixa capturar / ação automática). */
