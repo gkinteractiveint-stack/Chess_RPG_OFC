@@ -13,9 +13,7 @@ import { abrirModal } from "../ui/modal.js";
 import { toast } from "../ui/toast.js";
 import { tocar } from "../ui/som.js";
 import { moedasAtuais } from "../perfil/perfil.js";
-import { mesasDoDia, MESAS_BOT } from "../sala/botsMesa.js";
-
-const ROTULO_MESA = Object.fromEntries(MESAS_BOT.map((m) => [m.slot, m.rotulo]));
+import { mesasDoDia } from "../sala/botsMesa.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -77,7 +75,9 @@ export class TelaLobby {
     const lista = $("#lista-salas", this.tela);
     const variantes = Object.fromEntries(listarVariantes().map((v) => [v.id, v.nome]));
     const anteriores = new Set([...lista.querySelectorAll("[data-sala]")].map((li) => li.dataset.sala));
-    lista.innerHTML = salas.map((s) => {
+    // salas criadas por gente sempre em cima; as mesas dos bots (já abertas ou esperando) por último
+    const ordem = [...salas.filter((s) => !s.bot), ...salas.filter((s) => s.bot)];
+    lista.innerHTML = ordem.map((s) => {
       const jogando = s.status === "jogando";
       const fila = s.fila || 0;
       const vagas = s.vagasFila ?? CONFIG.VAGAS_FILA;
@@ -98,7 +98,7 @@ export class TelaLobby {
             <span>👁 ${s.espectadores || 0}</span>
             ${aposta ? `<span class="ponto">·</span><span class="selo-aposta" title="Cada jogador aposta ${aposta} fichas; quem vencer leva ${aposta * 2}">🎰 ${aposta} 🪙</span>` : ""}
           </div>
-          <div class="sala-sub">👑 ${esc(s.hostName)} · ${s.jogadores || 0}/2 na mesa · código <b>${esc(s.codigo)}</b>${ROTULO_MESA[s.bot] ? ` · <span class="selo-nivel">${ROTULO_MESA[s.bot]}</span>` : ""}</div>
+          <div class="sala-sub">👑 ${esc(s.hostName)} · ${s.jogadores || 0}/2 na mesa · código <b>${esc(s.codigo)}</b></div>
         </div>
         <div class="sala-acoes">
           ${semFichas ? `<button class="botao mini secundario" disabled title="Você tem ${moedasAtuais()} fichas">Precisa de 🪙 ${aposta}</button>`
@@ -123,7 +123,7 @@ export class TelaLobby {
             <span class="estado-sala aguardando">Aguardando</span><span class="ponto">·</span>
             <span>Fila 0/${CONFIG.VAGAS_FILA}</span>
           </div>
-          <div class="sala-sub">👑 ${esc(m.nome)} · 1/2 na mesa · <span class="selo-nivel">${m.rotulo}</span> · esperando adversário</div>
+          <div class="sala-sub">👑 ${esc(m.nome)} · 1/2 na mesa · esperando adversário</div>
         </div>
         <div class="sala-acoes">
           <button class="botao mini primario" data-acao="bot" data-slot="${esc(m.slot)}">Sentar</button>

@@ -23,11 +23,11 @@ import { corDe, nomeDe } from "./estadoSala.js";
 
 /** As 5 mesas. nivel = motor de xadrez; tiro = IA do tiroteio (Chess TPS). */
 export const MESAS_BOT = [
-  { slot: "m1", nivel: "muitoFacil", tiro: "facil", rotulo: "🐣 Iniciante", variante: "rpg", tempo: "10+0" },
-  { slot: "m2", nivel: "facil", tiro: "facil", rotulo: "🙂 Casual", variante: "classico", tempo: "10+0" },
-  { slot: "m3", nivel: "medio", tiro: "medio", rotulo: "😎 Intermediário", variante: "rpg", tempo: "10+5" },
-  { slot: "m4", nivel: "medio", tiro: "medio", rotulo: "😎 Intermediário", variante: "tps", tempo: "10+0" },
-  { slot: "m5", nivel: "dificil", tiro: "dificil", rotulo: "🔥 Avançado", variante: "classico", tempo: "5+0" },
+  { slot: "m1", nivel: "muitoFacil", tiro: "facil", variante: "rpg", tempo: "10+0" },
+  { slot: "m2", nivel: "facil", tiro: "facil", variante: "classico", tempo: "10+0" },
+  { slot: "m3", nivel: "medio", tiro: "medio", variante: "rpg", tempo: "10+5" },
+  { slot: "m4", nivel: "medio", tiro: "medio", variante: "tps", tempo: "10+0" },
+  { slot: "m5", nivel: "dificil", tiro: "dificil", variante: "classico", tempo: "5+0" },
 ];
 
 /** [nome, artigo] — o artigo monta "Mesa da Ana" / "Mesa do Caio". */
@@ -54,7 +54,7 @@ function sorteador(semente) {
 
 /**
  * As mesas de hoje, com nomes diferentes entre si (mesma lista em todo aparelho
- * no mesmo dia). → [{ slot, id, nome, nomeMesa, nivel, tiro, rotulo, variante, tempo }]
+ * no mesmo dia). → [{ slot, id, nome, nomeMesa, nivel, tiro, variante, tempo }]
  */
 export function mesasDoDia(agora = Date.now()) {
   const rnd = sorteador(Math.floor(agora / 86400000) * 7919 + 17);

@@ -2098,4 +2098,3 @@ body:not(:has(#tela-partida.ativa)) .mesa-social { display: none; }
 .balao-fala.saindo { opacity: 0; transform: scale(.6); transition: .3s; }
 @keyframes balao-pop { from { transform: scale(.2) rotate(-8deg); opacity: 0; } 70% { transform: scale(1.08); } }
 @media (prefers-reduced-motion: reduce) { .ms-botao-torcer { animation: none; } }
-.selo-nivel { font-weight: 800; color: #ffd9a0; white-space: nowrap; }
