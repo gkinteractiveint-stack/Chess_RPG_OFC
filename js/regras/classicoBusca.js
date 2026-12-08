@@ -27,6 +27,8 @@ import { Chess } from "../../vendor/chess.js";
 export const NIVEIS = {
   // ruido: centipeões aleatórios somados a cada lance da raiz (erra de propósito)
   // aleatorio: chance de simplesmente jogar um lance qualquer
+  // muito fácil: só as mesas online com bot (iniciante) — joga ao acaso metade das vezes
+  muitoFacil: { nome: "Muito fácil", profundidade: 1, tempoMs: 150, ruido: 320, aleatorio: 0.5, quiescencia: false },
   facil:   { nome: "Fácil",   profundidade: 1,  tempoMs: 250,  ruido: 140, aleatorio: 0.18, quiescencia: false },
   medio:   { nome: "Médio",   profundidade: 3,  tempoMs: 700,  ruido: 30,  aleatorio: 0,    quiescencia: true },
   dificil: { nome: "Difícil", profundidade: 6,  tempoMs: 1600, ruido: 0,   aleatorio: 0,    quiescencia: true },

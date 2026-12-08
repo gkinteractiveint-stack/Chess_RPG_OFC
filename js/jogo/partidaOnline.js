@@ -39,6 +39,7 @@ import {
 } from "../perfil/perfil.js";
 import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
+import { ChatMesa } from "../ui/chatMesa.js";
 
 const COR_PT = { brancas: "brancas", pretas: "pretas" };
 const $ = (s, r = document) => r.querySelector(s);
@@ -97,6 +98,12 @@ export class PartidaOnline {
     this.menu = MenuPausa.da(tela);
     this.menu.configurar({ titulo: "Menu", aoAbrir: () => this.atualizarAvisoMenu() });
     this.ligarBotoes();
+    // Chat da mesa (frases prontas, emojis e texto) e torcida de quem não está jogando.
+    this.chat = new ChatMesa({
+      cliente,
+      painel: this.painel,
+      podeTorcer: () => this.podeTorcer(),
+    });
     this.ligarCliente();
     // Salas com aposta: o host precisa saber quantas fichas eu tenho para me deixar sentar.
     this.pararSaldo = aoMudarPerfil((perfil) => {
@@ -156,6 +163,8 @@ export class PartidaOnline {
     c.on("aviso", (texto, nivel, grupo) => toast(texto, nivel || "info", 3200, grupo));
     c.on("latencia", () => this.atualizarConexao());
     c.on("tt", (m) => this.tiroteio?.receber(m));
+    c.on("chat", (m) => this.chat.receber(m));
+    c.on("torcida", (m) => this.chat.torcida(m));
     c.on("desconectado", () => this.conexaoPerdida());
   }
 
@@ -205,6 +214,13 @@ export class PartidaOnline {
       this.verificarChamada();
     }
     this.atualizarConexao();
+    this.chat.atualizar();
+  }
+
+  /** Torcer: só quem não está sentado, com partida rolando entre duas pessoas na mesa. */
+  podeTorcer() {
+    const e = this.estado, p = this.partida;
+    return Boolean(e && p && !p.resultado && !this.cliente.minhaCor && e.mesa.brancas && e.mesa.pretas);
   }
 
   desenharTabuleiro() {
@@ -300,16 +316,21 @@ export class PartidaOnline {
 
   async abrirTiroteio(d, minha) {
     const e = this.estado;
+    const idEle = e.mesa[corOposta(minha)];
+    // Mesa com bot: o tiroteio é contra a IA, aqui mesmo; só o resultado vai ao host.
+    const bot = e.participantes[idEle]?.bot ? e.participantes[idEle] : null;
     const t = new Tiroteio({
       duelo: d, lado: minha,
-      nomeEle: nomeDe(e, e.mesa[corOposta(minha)]),
-      rede: { enviar: (msg) => this.cliente.tiroteio(msg) },
+      nomeEle: nomeDe(e, idEle),
+      ...(bot ? { nivel: bot.tiro || "medio" } : { rede: { enviar: (msg) => this.cliente.tiroteio(msg) } }),
     });
     this.tiroteio = t;
     this.menu.fechar({ silencioso: true });
+    this.chat?.fecharPainel();
     pararMusicaTabuleiro(200);
     this.atualizarStatus();
-    await t.abrir(); // o resultado que vale vem do host, no estado
+    const r = await t.abrir(); // online, o resultado que vale vem do host, no estado
+    if (bot && r && this.tiroteio === t) this.cliente.tiroteio({ k: "resultadoBot", d: d.id, ha: r.hpAtacante, hb: r.hpDefensor });
     if (this.tiroteio !== t) return;
     this.tiroteio = null;
     if (this.fechada) return;
@@ -781,6 +802,7 @@ export class PartidaOnline {
     this.batalha.destruir();
     this.tiroteio?.destruir();
     this.tiroteio = null;
+    this.chat.destruir();
     pararMusicaTabuleiro();
     this.fecharJanelaFim();
     this.menu.fechar({ silencioso: true });

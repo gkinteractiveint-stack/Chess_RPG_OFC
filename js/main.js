@@ -18,6 +18,7 @@ import { HostSala } from "./sala/hostSala.js";
 import { ClienteSala } from "./sala/clienteSala.js";
 import { meuId } from "./sala/identidade.js";
 import { PartidaOnline } from "./jogo/partidaOnline.js";
+import { mesasDoDia } from "./sala/botsMesa.js";
 import { aplicarVisual, moedasAtuais } from "./perfil/perfil.js";
 import { iniciarPerfilUI } from "./ui/telaPerfil.js";
 import { iniciarNuvem } from "./perfil/nuvem.js";
@@ -318,6 +319,7 @@ function abrirLobby() {
     aoEntrar: entrarSalaOnline,
     aoCriar: criarSalaOnline,
     aoVoltar: voltarInicio,
+    aoJogarBot: jogarMesaBot,
   });
   mostrarTela("tela-lobby");
   lobby.abrir();
@@ -334,9 +336,22 @@ function abrirSala(cliente, host) {
   });
 }
 
+/**
+ * Mesa com alguém esperando (bot): vira uma sala pública de verdade com este
+ * aparelho de host e o bot sentado; quem aparecer na fila assume a vez dele.
+ */
+function jogarMesaBot(slot) {
+  const perfil = mesasDoDia().find((m) => m.slot === slot);
+  if (!perfil) return;
+  criarSalaOnline({
+    nome: perfil.nomeMesa, variante: perfil.variante, tempo: perfil.tempo, privada: false,
+    vagasFila: CONFIG.VAGAS_FILA, permiteEspectadores: true, rotacao: CONFIG.ROTACAO, aposta: 0,
+  }, perfil);
+}
+
 /** Host: reserva um código, liga o HostSala e entra na própria sala (sentado de brancas). */
-async function criarSalaOnline(config) {
-  const espera = mostrarCarregando("Criando sala…");
+async function criarSalaOnline(config, bot = null) {
+  const espera = mostrarCarregando(bot ? `Sentando na ${bot.nomeMesa}…` : "Criando sala…");
   try {
     const banco = await obterBanco();
     const agora = banco.agora();
@@ -345,14 +360,15 @@ async function criarSalaOnline(config) {
       criadaEm: agora, ultimoSinal: agora,
     });
     espera.texto("Abrindo conexões (P2P + plano B)…");
-    const host = new HostSala({ banco, salaId: codigo, config, meuId: meuId(), meuNome: apelidoAtual(), criadaEm: agora });
+    const host = new HostSala({ banco, salaId: codigo, config, meuId: meuId(), meuNome: apelidoAtual(), criadaEm: agora, bot });
     const transporte = await host.iniciar();
     const cliente = new ClienteSala({ transporte, meuId: meuId(), meuNome: apelidoAtual(), saldo: moedasAtuais });
     await cliente.iniciar();
-    cliente.sentar("brancas");
+    cliente.sentar(bot ? undefined : "brancas"); // com bot, fica com o assento que sobrou
     espera.fechar();
     abrirSala(cliente, host);
-    toast(`Sala criada! Código ${codigo}${config.aposta ? ` · aposta de ${config.aposta} 🪙` : ""}`, "sucesso", 5000);
+    if (bot) toast(`Você sentou na ${bot.nomeMesa}. Boa partida! ♟`, "sucesso", 4000);
+    else toast(`Sala criada! Código ${codigo}${config.aposta ? ` · aposta de ${config.aposta} 🪙` : ""}`, "sucesso", 5000);
     if (!host.hostPeerId) toast("PeerJS indisponível: todos vão jogar pelo plano B (relay)", "alerta", 5000);
   } catch (e) {
     espera.fechar();

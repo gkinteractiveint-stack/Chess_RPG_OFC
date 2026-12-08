@@ -14,7 +14,8 @@
  *                reabrir o aviso). restanteMs é ancorado no relógio local, como o relógio.
  *   espectadores:[ids]                     quem só assiste (mesa, fila e espectadores
  *                                          são papéis exclusivos: cada id está em um só)
- *   participantes: { id: { nome, conectado, moedas } }   moedas = fichas que a pessoa declarou ter
+ *   participantes: { id: { nome, conectado, moedas, bot?, tiro? } }   moedas = fichas que a pessoa declarou ter;
+ *                bot = jogador simulado das mesas com bot (botsMesa.js), tiro = nível dele no tiroteio
  *   aposta:      null | { valor, n, brancas, pretas }   sala com aposta: fichas de CADA jogador
  *                na partida n (quem estava sentado quando ela começou). Vencedor leva 2×valor;
  *                empate (afogamento incluso) devolve valor a cada um.
@@ -52,7 +53,7 @@ export function criarEstadoSala({ salaId, config, hostId }) {
 /** Ordem de quem assume se o host cair: mesa, depois fila, depois espectadores. */
 export function calcularSucessao(e) {
   const ordem = [e.mesa.brancas, e.mesa.pretas, ...e.fila, ...e.espectadores];
-  return [...new Set(ordem.filter((id) => id && id !== e.hostId && e.participantes[id]?.conectado))];
+  return [...new Set(ordem.filter((id) => id && id !== e.hostId && e.participantes[id]?.conectado && !e.participantes[id]?.bot))];
 }
 
 export function corDe(e, id) {

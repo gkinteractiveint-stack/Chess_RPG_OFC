@@ -37,6 +37,7 @@ import { restante } from "../jogo/relogio.js";
 import { corOposta } from "../regras/interface.js";
 import { listarVariantes } from "../regras/index.js";
 import { DueloSala } from "./dueloSala.js";
+import { BotMesa } from "./botsMesa.js";
 import { criarEstadoSala, calcularSucessao, corDe, diffCampos, nomeDe } from "./estadoSala.js";
 
 const NOME_COR = { brancas: "brancas", pretas: "pretas" };
@@ -51,8 +52,9 @@ export class HostSala {
    * @param {string} o.meuId
    * @param {string} o.meuNome
    * @param {number} o.criadaEm
+   * @param {object} [o.bot]    mesa com bot: uma entrada de mesasDoDia() (botsMesa.js)
    */
-  constructor({ banco, salaId, config, meuId, meuNome, criadaEm }) {
+  constructor({ banco, salaId, config, meuId, meuNome, criadaEm, bot = null }) {
     this.banco = banco;
     this.salaId = salaId;
     this.meuId = meuId;
@@ -80,6 +82,12 @@ export class HostSala {
     this.rotacaoTimer = null;
     this.rotacaoPendente = false;  // fim de partida: esperando para girar a mesa
     this.fimTratadoDe = null;      // motor cujo fim já agendou o giro
+    // Chat e torcida: anti-spam por pessoa
+    this.chatEm = new Map();       // id → Date.now() da última mensagem
+    this.torcidaEm = new Map();    // id → Date.now() da última torcida
+    // Mesa com bot: ele segura a mesa até aparecer gente de verdade na fila
+    if (bot) config.botMesa = bot.slot;
+    this.bot = bot ? new BotMesa({ host: this, perfil: bot }) : null;
   }
 
   get aposta() { return this.estado.config.aposta || 0; }
@@ -128,6 +136,7 @@ export class HostSala {
 
     const [ladoHost, ladoCliente] = criarParLocal();
     this.novaConexao(ladoHost, { id: this.meuId });
+    this.bot?.sentar(); // o bot já está à mesa esperando quem criou a sala
 
     this.timers.push(setInterval(() => this.verificarRelogio(), 250));
     this.timers.push(setInterval(() => this.atualizarLobby(true), CONFIG.SINAL_LOBBY_MS));
@@ -340,21 +349,30 @@ export class HostSala {
           t.enviar({ tipo: MSG.AVISO, texto: "Tem gente na fila: a mesa vai girar 🔄", nivel: "alerta" });
           return;
         }
-        if (!e.revanche.includes(id)) e.revanche.push(id);
-        if (e.mesa.brancas && e.mesa.pretas && e.revanche.includes(e.mesa.brancas) && e.revanche.includes(e.mesa.pretas)) {
-          if (!this.conferirFichasMesa()) { this.chamarProximo(); this.publicar(); break; }
-          // Revanche: cores invertidas.
-          e.mesa = { brancas: e.mesa.pretas, pretas: e.mesa.brancas };
-          this.iniciarPartida();
-        } else {
-          this.avisar(`${nomeDe(e, id)} quer revanche!`, "info");
-        }
-        this.publicar();
+        this.pedirRevanche(id);
         break;
 
       case MSG.CHAT: {
-        const texto = limparTexto(m.texto, 200);
-        if (texto) this.transmitir({ tipo: MSG.CHAT, de: id, nome: nomeDe(e, id), texto });
+        const texto = limparTexto(m.texto, CONFIG.CHAT_MAX);
+        const agora = Date.now();
+        if (!texto || agora - (this.chatEm.get(id) || 0) < CONFIG.CHAT_INTERVALO_MS) return;
+        this.chatEm.set(id, agora);
+        this.transmitir({ tipo: MSG.CHAT, de: id, nome: nomeDe(e, id), texto });
+        break;
+      }
+
+      case MSG.TORCIDA: {
+        // Só quem NÃO está jogando torce, e só com partida rolando; 1 vez a cada 30 s.
+        const lado = m.cor === "brancas" || m.cor === "pretas" ? m.cor : null;
+        if (cor || !lado || !this.partidaEmAndamento()) return;
+        const agora = Date.now();
+        const falta = (this.torcidaEm.get(id) || 0) + CONFIG.TORCIDA_INTERVALO_MS - agora;
+        if (falta > 0) {
+          t.enviar({ tipo: MSG.AVISO, texto: `Calma! Você pode torcer de novo em ${Math.ceil(falta / 1000)} s`, nivel: "alerta" });
+          return;
+        }
+        this.torcidaEm.set(id, agora);
+        this.transmitir({ tipo: MSG.TORCIDA, de: id, nome: nomeDe(e, id), cor: lado });
         break;
       }
 
@@ -362,6 +380,21 @@ export class HostSala {
         // Tipos das próximas etapas (fila, heartbeat...) chegam aqui e são ignorados.
         break;
     }
+  }
+
+  /** Pedido de revanche (de gente ou do bot): os dois pediram → nova partida, cores invertidas. */
+  pedirRevanche(id) {
+    const e = this.estado;
+    if (!corDe(e, id) || !this.motor?.resultado || e.fila.length) return;
+    if (!e.revanche.includes(id)) e.revanche.push(id);
+    if (e.mesa.brancas && e.mesa.pretas && e.revanche.includes(e.mesa.brancas) && e.revanche.includes(e.mesa.pretas)) {
+      if (!this.conferirFichasMesa()) { this.chamarProximo(); this.publicar(); return; }
+      e.mesa = { brancas: e.mesa.pretas, pretas: e.mesa.brancas };
+      this.iniciarPartida();
+    } else {
+      this.avisar(`${nomeDe(e, id)} quer revanche!`, "info");
+    }
+    this.publicar();
   }
 
   aoHello(t, m) {
@@ -501,7 +534,11 @@ export class HostSala {
     if (!e.fila.some((x) => this.conexoes.has(x))) return; // ninguém esperando: nada gira
 
     let saem;
-    if (e.config.rotacao === "doisSaem") {
+    if (this.bot?.cor) {
+      // Mesa com bot: quem sai é sempre o bot (ganhando ou perdendo) — a vez é de gente.
+      this.bot.darLugar();
+      saem = [];
+    } else if (e.config.rotacao === "doisSaem") {
       // Saem os dois; o vencedor entra na fila primeiro (volta antes).
       saem = res.vencedor ? [m[res.vencedor], m[corOposta(res.vencedor)]] : [m.brancas, m.pretas];
     } else if (res.vencedor) {
@@ -601,13 +638,14 @@ export class HostSala {
     const anterior = this.publicado;
     const novo = this.montarEstado();
     const campos = diffCampos(anterior, novo);
-    if (anterior && !Object.keys(campos).length) return;
+    if (anterior && !Object.keys(campos).length) { this.bot?.aoPublicar(); return; } // o bot reavalia (ex.: giro sem mudança)
     novo.versao = (anterior?.versao || 0) + 1;
     this.estado.versao = novo.versao;
     this.publicado = novo;
     if (anterior) this.transmitir({ tipo: MSG.ESTADO_DELTA, versao: novo.versao, base: anterior.versao, campos });
     this.atualizarLobby(false);
     this.vigiarPendencia();
+    this.bot?.aoPublicar();
   }
 
   /**
@@ -646,8 +684,11 @@ export class HostSala {
     this.duelo = null;
     if (!d) return;
     const m = this.motor;
+    const botCor = this.bot?.cor;
     const duelo = new DueloSala({
       duelo: d,
+      // contra o bot, o tiroteio roda na tela do humano e só o resultado vem pela rede
+      bot: botCor && (d.a.cor === botCor || d.b.cor === botCor) ? botCor : null,
       enviar: (cor, msg) => { const id = this.estado.mesa[cor]; if (id) this.enviar(id, { tipo: MSG.TT, ...msg }); },
       resolver: (resp) => {
         if (this.motor !== m || m.resultado) return;
@@ -677,6 +718,7 @@ export class HostSala {
       permiteEspectadores: Boolean(e.config.permiteEspectadores),
       aposta: this.aposta,
       criadaEm: this.criadaEm,
+      bot: e.config.botMesa || null,
     };
   }
 
@@ -706,6 +748,7 @@ export class HostSala {
       await new Promise((r) => setTimeout(r, 400)); // dá tempo do resultado chegar a todos
     }
     this.encerrada = true;
+    this.bot?.destruir();
     this.timers.forEach(clearInterval);
     clearTimeout(this.chamadaTimer);
     clearTimeout(this.rotacaoTimer);

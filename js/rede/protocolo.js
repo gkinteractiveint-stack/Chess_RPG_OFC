@@ -28,6 +28,8 @@
  *                                                ({confrontar}) ou ação na batalha
  *                                                ({tipo, alvo?}); o host valida no motor
  *  tt               { d, k, ... }                Chess TPS: tiroteio ao vivo (ver dueloSala.js)
+ *  torcida          { cor }                      quem não está jogando torce por um lado
+ *                                                (o host aceita 1 vez a cada 30 s por pessoa)
  *
  * ─── host → participante(s) ────────────────────────────────────────────
  *  estadoCompleto   { estado }                   estado inteiro da sala (ver estadoSala.js)
@@ -44,6 +46,7 @@
  *  novoHost         { hostId, hostPeerId }       (Etapa 4)
  *  tt               { d, k, ... }                Chess TPS: começo/fim do tiroteio e o que
  *                                                o adversário fez (ver dueloSala.js)
+ *  torcida          { de, nome, cor }            alguém torceu: confete de folhas na cor
  */
 
 export const MSG = Object.freeze({
@@ -73,6 +76,7 @@ export const MSG = Object.freeze({
   RESPONDER: "responder",
   SALDO: "saldo",
   TT: "tt",
+  TORCIDA: "torcida",
 });
 
 /** Limpa textos vindos da rede (nomes, chat): nunca confie no outro lado. */

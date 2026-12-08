@@ -13,6 +13,9 @@ import { abrirModal } from "../ui/modal.js";
 import { toast } from "../ui/toast.js";
 import { tocar } from "../ui/som.js";
 import { moedasAtuais } from "../perfil/perfil.js";
+import { mesasDoDia, MESAS_BOT } from "../sala/botsMesa.js";
+
+const ROTULO_MESA = Object.fromEntries(MESAS_BOT.map((m) => [m.slot, m.rotulo]));
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -25,12 +28,14 @@ export class TelaLobby {
    * @param {(codigo:string, intencao:"sentar"|"fila"|"assistir"|"auto") => void} o.aoEntrar
    * @param {(config:object) => void} o.aoCriar
    * @param {() => void} o.aoVoltar
+   * @param {(slot:string) => void} o.aoJogarBot   sentar numa das mesas com bot esperando
    */
-  constructor({ tela, apelido, aoEntrar, aoCriar, aoVoltar }) {
+  constructor({ tela, apelido, aoEntrar, aoCriar, aoVoltar, aoJogarBot }) {
     this.tela = tela;
     this.apelido = apelido;
     this.aoEntrar = aoEntrar;
     this.aoCriar = aoCriar;
+    this.aoJogarBot = aoJogarBot;
     $("#btn-criar", tela).onclick = () => this.criarSala();
     $("#btn-codigo", tela).onclick = () => this.entrarPorCodigo();
     $("#btn-lobby-voltar", tela).onclick = () => aoVoltar();
@@ -38,7 +43,8 @@ export class TelaLobby {
       const b = e.target.closest("button[data-acao]");
       if (!b || b.disabled) return;
       tocar("pop");
-      this.aoEntrar(b.dataset.codigo, b.dataset.acao);
+      if (b.dataset.acao === "bot") this.aoJogarBot(b.dataset.slot);
+      else this.aoEntrar(b.dataset.codigo, b.dataset.acao);
     });
   }
 
@@ -69,10 +75,6 @@ export class TelaLobby {
 
   desenhar(salas) {
     const lista = $("#lista-salas", this.tela);
-    if (!salas.length) {
-      lista.innerHTML = `<li class="sala-vazia"><div class="vazia-icone">♟️</div>Nenhuma sala pública agora.<br><small>Crie a primeira!</small></li>`;
-      return;
-    }
     const variantes = Object.fromEntries(listarVariantes().map((v) => [v.id, v.nome]));
     const anteriores = new Set([...lista.querySelectorAll("[data-sala]")].map((li) => li.dataset.sala));
     lista.innerHTML = salas.map((s) => {
@@ -96,7 +98,7 @@ export class TelaLobby {
             <span>👁 ${s.espectadores || 0}</span>
             ${aposta ? `<span class="ponto">·</span><span class="selo-aposta" title="Cada jogador aposta ${aposta} fichas; quem vencer leva ${aposta * 2}">🎰 ${aposta} 🪙</span>` : ""}
           </div>
-          <div class="sala-sub">👑 ${esc(s.hostName)} · ${s.jogadores || 0}/2 na mesa · código <b>${esc(s.codigo)}</b></div>
+          <div class="sala-sub">👑 ${esc(s.hostName)} · ${s.jogadores || 0}/2 na mesa · código <b>${esc(s.codigo)}</b>${ROTULO_MESA[s.bot] ? ` · <span class="selo-nivel">${ROTULO_MESA[s.bot]}</span>` : ""}</div>
         </div>
         <div class="sala-acoes">
           ${semFichas ? `<button class="botao mini secundario" disabled title="Você tem ${moedasAtuais()} fichas">Precisa de 🪙 ${aposta}</button>`
@@ -105,7 +107,28 @@ export class TelaLobby {
           ${s.permiteEspectadores ? `<button class="botao mini secundario" data-acao="assistir" data-codigo="${esc(s.codigo)}">👁 Assistir</button>` : ""}
         </div>
       </li>`;
-    }).join("");
+    }).join("") + this.htmlMesasBot(salas, variantes, anteriores);
+  }
+
+  /** As mesas com alguém esperando (bots) que ainda não viraram sala de verdade. */
+  htmlMesasBot(salas, variantes, anteriores) {
+    const ocupadas = new Set(salas.map((s) => s.bot).filter(Boolean));
+    return mesasDoDia().filter((m) => !ocupadas.has(m.slot)).map((m) => `
+      <li class="sala sala-espera ${anteriores.has(m.id) ? "" : "nova"}" data-sala="${esc(m.id)}">
+        <div class="sala-info">
+          <div class="sala-linha">
+            <strong class="sala-nome">${esc(m.nomeMesa)}</strong><span class="ponto">·</span>
+            <span>${esc(variantes[m.variante] || m.variante)}</span><span class="ponto">·</span>
+            <span>${esc(m.tempo)}</span><span class="ponto">·</span>
+            <span class="estado-sala aguardando">Aguardando</span><span class="ponto">·</span>
+            <span>Fila 0/${CONFIG.VAGAS_FILA}</span>
+          </div>
+          <div class="sala-sub">👑 ${esc(m.nome)} · 1/2 na mesa · <span class="selo-nivel">${m.rotulo}</span> · esperando adversário</div>
+        </div>
+        <div class="sala-acoes">
+          <button class="botao mini primario" data-acao="bot" data-slot="${esc(m.slot)}">Sentar</button>
+        </div>
+      </li>`).join("");
   }
 
   async criarSala() {

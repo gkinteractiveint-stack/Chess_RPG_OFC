@@ -17,6 +17,10 @@
  *                        · foguete {n,o,v} · explosao {n,p,b,a}
  *   host → participante: comecar {luta,tempo} · fim {hpA,hpB,motivo}
  *                        · e o que o adversário mandou (pos/tiro/foguete/explosao)
+ *
+ * Mesa com bot (botsMesa.js): o tiroteio roda inteiro na tela do humano, contra
+ * a IA do tiroteio, e ele manda só o resultado: resultadoBot {ha, hb} (vida que
+ * sobrou para atacante e defensor). Quem não manda nada em BOT_PRAZO_MS cai no sorteio.
  */
 import { ARMAS, REGRAS_TPS as RT } from "../regras/tpsDados.js";
 
@@ -26,6 +30,8 @@ export const INTRO_MS = 3250;
 export const PRAZO_PRONTO_MS = 12000;
 /** Folga depois do relógio zerar (latência) antes de decidir pelo tempo. */
 const FOLGA_FIM_MS = 1200;
+/** Contra o bot: prazo para a tela do humano mandar o resultado (carregar + luta + folga). */
+export const BOT_PRAZO_MS = (RT.TEMPO + 75) * 1000;
 
 const REPASSA = new Set(["pos", "tiro", "foguete", "explosao"]);
 
@@ -35,8 +41,9 @@ export class DueloSala {
    * @param {object} o.duelo     regras.duelo(estado): { id, atacante, a:{tipo,cor,hp,hpMax}, b:{...} }
    * @param {(cor:string, msg:object)=>void} o.enviar     manda uma mensagem TT para o jogador da cor
    * @param {(resp:{hpAtacante:number,hpDefensor:number})=>void} o.resolver   aplica o resultado no motor
+   * @param {string|null} [o.bot]  cor do bot, se o duelo é contra o bot de uma mesa com bot
    */
-  constructor({ duelo, enviar, resolver }) {
+  constructor({ duelo, enviar, resolver, bot = null }) {
     this.d = duelo;
     this.enviarPara = enviar;
     this.resolverMotor = resolver;
@@ -45,7 +52,9 @@ export class DueloSala {
     this.inicioLuta = null;
     this.fimLuta = null;
     this.acabou = false;
-    this.timerPronto = setTimeout(() => this.comecar(), PRAZO_PRONTO_MS);
+    this.bot = bot === duelo.a.cor || bot === duelo.b.cor ? bot : null;
+    if (this.bot) this.timerFim = setTimeout(() => this.sorteio(), BOT_PRAZO_MS);
+    else this.timerPronto = setTimeout(() => this.comecar(), PRAZO_PRONTO_MS);
   }
 
   get id() { return this.d.id; }
@@ -61,6 +70,7 @@ export class DueloSala {
     const eu = this.lado(cor);
     if (!eu || this.acabou || !m || m.d !== this.d.id) return;
     const k = m.k;
+    if (this.bot) { this.tratarContraBot(cor, m); return; }
     if (k === "pronto") {
       this.prontos.add(eu);
       if (this.inicioLuta) this.enviar(eu, this.msgComecar()); // chegou atrasado
@@ -85,6 +95,22 @@ export class DueloSala {
     }
     this.enviar(this.outro(eu), msg);
     if (msg.a) this.ferir(this.outro(eu), msg.a, msg.c);
+  }
+
+  /** Contra o bot: só o humano fala, e só o resultado (ou "sem 3D"). */
+  tratarContraBot(cor, m) {
+    if (cor === this.bot) return;
+    if (m.k === "semTela") { this.sorteio(); return; }
+    if (m.k !== "resultadoBot") return;
+    const atacanteA = this.d.a.cor === this.d.atacante;
+    const fichaAt = atacanteA ? this.d.a : this.d.b, fichaDef = atacanteA ? this.d.b : this.d.a;
+    const limpar = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+    let hpAt = limpar(m.ha, fichaAt.hp), hpDef = limpar(m.hb, fichaDef.hp);
+    if (hpAt > 0 && hpDef > 0) return; // ninguém caiu: resultado inválido
+    if (hpAt === 0 && hpDef === 0) hpDef = 1; // caíram juntos: a defesa segura a casa
+    this.hp[atacanteA ? "a" : "b"] = hpAt;
+    this.hp[atacanteA ? "b" : "a"] = hpDef;
+    this.encerrar("");
   }
 
   lutando() {

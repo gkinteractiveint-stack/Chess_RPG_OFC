@@ -9,7 +9,7 @@
  *
  * Eventos: "estado"(campos|null), "rejeitada"(motivo), "aviso"(texto, nivel, grupo?),
  *          "chat"(msg), "latencia"(ms), "desconectado"(), "chamada"({prazoMs, cor}),
- *          "tt"(msg) (Chess TPS: tiroteio ao vivo)
+ *          "tt"(msg) (Chess TPS: tiroteio ao vivo), "torcida"({de, nome, cor})
  */
 import { CONFIG } from "../config.js";
 import { MSG } from "../rede/protocolo.js";
@@ -89,6 +89,7 @@ export class ClienteSala {
       case MSG.CHAT: this.emitir("chat", m); break;
       case MSG.CHAMADA: this.emitir("chamada", m); break;
       case MSG.TT: this.emitir("tt", m); break;
+      case MSG.TORCIDA: if (m.cor === "brancas" || m.cor === "pretas") this.emitir("torcida", m); break;
       case MSG.RECUSADO: this._recusado?.(m.motivo); this.emitir("aviso", m.motivo, "erro"); break;
       default: break;
     }
@@ -109,6 +110,8 @@ export class ClienteSala {
   responder(resposta) { this.enviar({ tipo: MSG.RESPONDER, resposta }); }
   /** Chess TPS: o que a minha peça fez no tiroteio ao vivo (ver dueloSala.js). */
   tiroteio(msg) { this.enviar({ ...msg, tipo: MSG.TT }); }
+  /** Quem não está jogando torce por um lado ("brancas" | "pretas"). */
+  torcer(cor) { this.enviar({ tipo: MSG.TORCIDA, cor }); }
   enviarSaldo(moedas) { this.enviar({ tipo: MSG.SALDO, moedas }); }
   responderChamada(aceito) { this.enviar({ tipo: MSG.ACEITAR_ASSENTO, aceito: Boolean(aceito) }); }
 

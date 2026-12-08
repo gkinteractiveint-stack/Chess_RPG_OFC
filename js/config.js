@@ -51,6 +51,13 @@ export const CONFIG = {
   VOLUME_MUSICA: 0.55,
   VOLUME_TABULEIRO: 0.35,
 
+  /* ----- Chat e torcida da mesa (online) ----- */
+  /** Tamanho máximo de uma mensagem do chat e intervalo mínimo entre duas da mesma pessoa. */
+  CHAT_MAX: 120,
+  CHAT_INTERVALO_MS: 800,
+  /** Quem assiste/espera pode torcer por um lado; depois espera isto para torcer de novo. */
+  TORCIDA_INTERVALO_MS: 30000,
+
   /* ----- Apostas online (fichas 🪙) ----- */
   /** Valores oferecidos ao criar uma sala com aposta (por jogador). 0 = sem aposta. */
   APOSTAS: [0, 10, 25, 50, 100, 250, 500],
