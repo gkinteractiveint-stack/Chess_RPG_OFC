@@ -1916,8 +1916,8 @@ html.leve .status[data-tipo="xeque"] { animation: status-pop .45s var(--mola); b
   clip-path: polygon(10% 0, 90% 0, 100% 100%, 0 100%); }
 .arma-k .mira-ferro i:nth-child(5) { background: linear-gradient(90deg, #6d5212, #d8a62a 50%, #6d5212); }
 
-/* escopeta: trilho com a conta na ponta + roda da abertura dos bagos */
-.mira-conta i:nth-child(-n+3) { display: block; }
+/* escopeta: conta na ponta do cano (a arma 3D aparece por baixo) + roda da abertura dos bagos */
+.mira-conta i:nth-child(2), .mira-conta i:nth-child(3) { display: block; }
 .mira-conta i:nth-child(1) { left: -11px; top: 5px; width: 22px; height: 46vh; background: linear-gradient(90deg, #17181d, #383a44, #17181d);
   clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); }
 .mira-conta i:nth-child(2) { left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #f1c95b; box-shadow: 0 0 6px #f1c95b, 0 0 0 1px #000; }

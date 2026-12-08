@@ -84,7 +84,53 @@ function somTom(freq, dur = 0.08, vol = 0.15, tipo = "square", atraso = 0) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
 }
-const SOM_ARMA = {
+/* Sons gravados (CC0, assets/tps/sons — créditos em assets/tps/CREDITOS.md).
+   Se não carregarem, cada som cai no sintetizado logo abaixo. */
+const NOMES_SONS = ["tiro-p", "tiro-n", "tiro-b", "tiro-r", "tiro-q", "tiro-k", "explosao", "recarga", "vazio", "quebra", "zunido"];
+const SONS = new Map();     // nome → AudioBuffer
+let sonsPedidos = null;
+function carregarSons() {
+  sonsPedidos ||= (async () => {
+    const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!AC) return;
+    const dec = new AC(1, 1, 44100); // AudioBuffer serve para qualquer contexto
+    await Promise.all(NOMES_SONS.map(async (n) => {
+      try {
+        const r = await fetch(new URL(`../../assets/tps/sons/${n}.wav`, import.meta.url));
+        if (!r.ok) return;
+        const dados = await r.arrayBuffer();
+        SONS.set(n, await new Promise((ok, erro) => { const p = dec.decodeAudioData(dados, ok, erro); p?.then?.(ok, erro); }));
+      } catch { /* fica o sintetizado */ }
+    }));
+  })();
+  return sonsPedidos;
+}
+let vozes = 0;
+/** Toca um som gravado. Devolve false se não tem (aí quem chamou usa o sintetizado). */
+function tocar(nome, { vol = 1, taxa = 1, abafado = false } = {}) {
+  const buf = SONS.get(nome);
+  if (!buf) return false;
+  const a = audio();
+  if (!a) return true; // mudo
+  if (vozes > 14) return true;
+  const src = a.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = taxa * rnd(0.95, 1.05);
+  const g = a.createGain(); g.gain.value = vol;
+  let fim = g;
+  src.connect(g);
+  if (abafado) { // longe (tiro do inimigo): tira o agudo
+    const f = a.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1700;
+    g.connect(f); fim = f;
+  }
+  fim.connect(a.destination);
+  vozes++;
+  src.onended = () => { vozes--; };
+  src.start();
+  return true;
+}
+
+const SOM_SINTETIZADO = {
   p: () => somRuido({ dur: 0.14, freq: 2600, vol: 0.32 }),
   n: () => { somRuido({ dur: 0.32, freq: 1100, vol: 0.5 }); somRuido({ dur: 0.1, freq: 3500, vol: 0.2 }); },
   b: () => { somRuido({ dur: 0.45, freq: 1500, vol: 0.5 }); somTom(90, 0.25, 0.25, "sine"); },
@@ -92,15 +138,21 @@ const SOM_ARMA = {
   q: () => somRuido({ dur: 0.09, freq: 2900, vol: 0.26 }),
   k: () => { somRuido({ dur: 0.22, freq: 2000, vol: 0.45 }); somTom(140, 0.15, 0.15, "sine"); },
 };
-const somDistante = (tipo) => { // tiro do inimigo: mais abafado
+/** Volume de cada tiro gravado (o fuzil atira muito: mais baixo). */
+const VOL_TIRO = { p: 0.7, n: 0.85, b: 0.9, r: 0.85, q: 0.5, k: 0.85 };
+const SOM_ARMA = Object.fromEntries(Object.keys(SOM_SINTETIZADO).map((t) => [t, () => tocar(`tiro-${t}`, { vol: VOL_TIRO[t] }) || SOM_SINTETIZADO[t]()]));
+const somDistante = (tipo) => { // tiro do inimigo: mais baixo e abafado
+  if (tocar(`tiro-${tipo}`, { vol: VOL_TIRO[tipo] * 0.55, abafado: true })) return;
   const vol = tipo === "q" ? 0.13 : 0.2;
   somRuido({ dur: tipo === "n" || tipo === "b" ? 0.3 : 0.12, freq: tipo === "r" ? 500 : 1300, vol });
 };
-const somExplosao = () => { somRuido({ dur: 0.9, freq: 420, vol: 0.7, q: 0.5 }); somTom(55, 0.6, 0.35, "sine"); };
+const somExplosao = () => { if (tocar("explosao", { vol: 0.95 })) return; somRuido({ dur: 0.9, freq: 420, vol: 0.7, q: 0.5 }); somTom(55, 0.6, 0.35, "sine"); };
+const somQuebra = () => tocar("quebra", { vol: 0.45, taxa: rnd(0.9, 1.25) }) || somRuido({ dur: 0.25, freq: 900, vol: 0.25 });
+const somZunido = () => tocar("zunido", { vol: 0.5 }) || somTom(rnd(2400, 3200), 0.05, 0.05, "sine");
 const somAcerto = (cabeca) => { somTom(cabeca ? 1650 : 1150, 0.06, 0.12, "triangle"); if (cabeca) somTom(2200, 0.08, 0.1, "triangle", 0.05); };
 const somDor = () => { somRuido({ dur: 0.18, freq: 500, vol: 0.35 }); somTom(120, 0.15, 0.12, "sine"); };
-const somRecarga = () => { somTom(700, 0.04, 0.1, "square"); somTom(500, 0.05, 0.1, "square", 0.25); somTom(900, 0.04, 0.12, "square", 0.5); };
-const somVazio = () => somTom(1800, 0.03, 0.08, "square");
+const somRecarga = () => { if (tocar("recarga", { vol: 0.7 })) return; somTom(700, 0.04, 0.1, "square"); somTom(500, 0.05, 0.1, "square", 0.25); somTom(900, 0.04, 0.12, "square", 0.5); };
+const somVazio = () => tocar("vazio", { vol: 0.7 }) || somTom(1800, 0.03, 0.08, "square");
 const somBip = (agudo) => somTom(agudo ? 1320 : 660, agudo ? 0.35 : 0.15, 0.18, "sine");
 
 /* ------------------------------------------------------------- modelos low-poly */
@@ -122,8 +174,78 @@ function material(cor, extra = {}) {
   return new THREE.MeshStandardMaterial({ color: cor, roughness: 0.55, metalness: 0.08, flatShading: true, ...extra });
 }
 
-/** Arma low-poly (aponta para -z). Devolve { grupo, boca } (boca = ponto do cano, local). */
+/*
+ * Modelos 3D das armas (CC0, assets/tps/armas — créditos em assets/tps/CREDITOS.md).
+ * Cada um é girado para o cano apontar para -z, escalado para "comp" metros e
+ * posto com a boca do cano em (0, 0.03, boca) — o mesmo lugar das armas feitas
+ * à mão (criarArmaSimples), que continuam valendo se o arquivo não carregar.
+ */
+const MODELO_ARMA = {
+  p: { arq: "pistola",  girar: Math.PI / 2, comp: 0.42, boca: -0.3 },
+  k: { arq: "revolver", girar: Math.PI / 2, comp: 0.6,  boca: -0.48, ouro: true },
+  n: { arq: "escopeta", girar: Math.PI / 2, comp: 0.95, boca: -0.73 },
+  b: { arq: "rifle",    girar: Math.PI / 2, comp: 1.25, boca: -0.95 },
+  q: { arq: "fuzil",    girar: Math.PI / 2, comp: 1.0,  boca: -0.72 },
+  r: { arq: "bazuca",   girar: 0,           comp: 1.15, boca: -0.72 },
+};
+const MODELOS = new Map(); // tipo → Group pronto (molde: cada uso é um clone)
+
+async function carregarModelos(tipos) {
+  if (!THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  await Promise.all([...new Set(tipos)].filter((t) => MODELO_ARMA[t] && !MODELOS.has(t)).map(async (t) => {
+    try {
+      const gltf = await loader.loadAsync(new URL(`../../assets/tps/armas/${MODELO_ARMA[t].arq}.glb`, import.meta.url).href);
+      MODELOS.set(t, prepararModelo(gltf.scene, MODELO_ARMA[t]));
+    } catch (e) { console.warn("[tiroteio] modelo", t, e); }
+  }));
+}
+
+function prepararModelo(cena, cfg) {
+  const dentro = new THREE.Group();
+  dentro.add(cena);
+  dentro.rotation.y = cfg.girar;
+  const molde = new THREE.Group();
+  molde.add(dentro);
+  molde.updateMatrixWorld(true);
+  let caixa = new THREE.Box3().setFromObject(molde);
+  dentro.scale.setScalar(cfg.comp / (caixa.max.z - caixa.min.z));
+  molde.updateMatrixWorld(true);
+  caixa = new THREE.Box3().setFromObject(molde);
+  // altura do cano: média dos vértices bem na ponta da frente
+  const v = new THREE.Vector3();
+  let soma = 0, n = 0;
+  cena.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (v.z < caixa.min.z + cfg.comp * 0.03) { soma += v.y; n++; }
+    }
+    // dourado (revolver do rei): tudo que não é madeira vira ouro
+    const mats = [].concat(o.material).map((m) => {
+      const m2 = m.clone();
+      if (cfg.ouro && !/wood/i.test(m.name)) { m2.color.set(0xd8a62a); m2.metalness = 0.75; m2.roughness = 0.32; }
+      return m2;
+    });
+    o.material = Array.isArray(o.material) ? mats : mats[0];
+  });
+  const yCano = n ? soma / n : (caixa.min.y + caixa.max.y) / 2;
+  dentro.position.set(-(caixa.min.x + caixa.max.x) / 2, 0.03 - yCano, cfg.boca - caixa.min.z);
+  molde.traverse((o) => { o.userData.molde = true; });
+  return molde;
+}
+
+/** Arma (aponta para -z). Devolve { grupo, boca } (boca = ponto do cano, local). */
 function criarArma(tipo) {
+  const molde = MODELOS.get(tipo);
+  if (!molde) return criarArmaSimples(tipo);
+  const g = molde.clone(true);
+  return { grupo: g, boca: new THREE.Vector3(0, 0.03, MODELO_ARMA[tipo].boca) };
+}
+
+/** Arma low-poly feita à mão (reserva se o modelo não carregar). */
+function criarArmaSimples(tipo) {
   const g = new THREE.Group();
   const metal = material(tipo === "k" ? 0xd8a62a : 0x2a2d36, { metalness: tipo === "k" ? 0.7 : 0.4, roughness: 0.4 });
   const madeira = material(0x7a4a26);
@@ -188,6 +310,7 @@ function criarPeca(tipo, cor) {
   // arma na mão (lado direito)
   const arma = criarArma(tipo);
   arma.grupo.position.set(0.42, 0.52 * h, -0.28);
+  arma.grupo.scale.setScalar(1.5); // maior que o real: lê melhor de longe
   grupo.add(arma.grupo);
   // sombra falsa
   const sombra = new THREE.Mesh(new THREE.CircleGeometry(0.62, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -235,6 +358,8 @@ export class Tiroteio {
     this.montarDom();
     try {
       await carregarThree();
+      const espera = new Promise((r) => setTimeout(r, 6000));
+      await Promise.race([Promise.all([carregarModelos([this.fichaEu.tipo, this.fichaEle.tipo]), carregarSons()]), espera]);
     } catch (e) {
       console.error("[tiroteio] Three.js", e);
       this.dom.querySelector(".tt-carregando").textContent = "Não foi possível carregar o 3D neste aparelho 😢";
@@ -860,6 +985,8 @@ export class Tiroteio {
       return;
     }
     // caiu: some da parede e abre a brecha
+    const agora = performance.now();
+    if (agora - (this.ultimaQuebra || 0) > 90) { this.ultimaQuebra = agora; somQuebra(); }
     p.grupo.remove(m);
     p.blocos.splice(p.blocos.indexOf(b), 1);
     p.protege = p.blocos.filter((x) => x.meio).length / p.nMeio;
@@ -1087,7 +1214,9 @@ export class Tiroteio {
     // só a escopeta aparece por baixo da mira (o resto é desenhado no CSS)
     this.viewmodel.grupo.visible = k > 0.6 && c.tipo === "n";
     this.coice = Math.max(0, this.coice - dt * 8);
-    this.viewmodel.grupo.position.set(0.07, -0.21 - this.coice * 0.03, -0.46 + this.coice * 0.09);
+    // escopeta: o cano fica bem no meio, logo abaixo da conta da mira
+    const [vx, vy, vz] = c.tipo === "n" ? [0, -0.07, -0.62] : [0.07, -0.21, -0.46];
+    this.viewmodel.grupo.position.set(vx, vy - this.coice * 0.03, vz + this.coice * 0.09);
     this.viewmodel.grupo.rotation.x = this.coice * 0.18;
     this.dom.classList.toggle("mirando", k > 0.6);
     this.dom.classList.toggle("quadril", ko > 0.6 && c.progresso > 0.5);
@@ -1221,7 +1350,7 @@ export class Tiroteio {
           const fim = hit && !hit.dono ? hit.point : quase.addScaledVector(dir, 6);
           this.tracante(boca, fim, 0xff7b7b);
           if (hit && !hit.dono) this.faisca(hit.point);
-          else if (mirando) somTom(rnd(2400, 3200), 0.05, 0.05, "sine"); // zunido passando perto
+          else if (mirando) somZunido(); // passou perto
         }
       }
     }
@@ -1295,7 +1424,8 @@ export class Tiroteio {
     this.desligarControles?.();
     clearTimeout(this.timerAviso);
     if (this.renderer) {
-      this.cena?.traverse((o) => { o.geometry?.dispose?.(); if (o.material) [].concat(o.material).forEach((m) => { m.map?.dispose?.(); m.dispose?.(); }); });
+      // os modelos das armas ficam guardados para o próximo tiroteio: não descarta
+      this.cena?.traverse((o) => { if (o.userData.molde) return; o.geometry?.dispose?.(); if (o.material) [].concat(o.material).forEach((m) => { m.map?.dispose?.(); m.dispose?.(); }); });
       this.renderer.dispose();
       this.renderer.forceContextLoss?.();
       this.renderer = null;
