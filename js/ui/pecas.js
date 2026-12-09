@@ -147,7 +147,9 @@ const DESENHOS = {
  */
 export function svgPeca(tipo, estilo = estiloAtual) {
   if (estilo?.startsWith("sprite:")) {
-    if ("pnbrqk".includes(tipo) && tipo.length === 1) return svgSprite(tipo, estilo.slice(7));
+    const pasta = estilo.slice(7);
+    const tipos = pasta === "madeira" || pasta === "pedra" ? "pnbrqkacd" : "pnbrqk";
+    if (tipos.includes(tipo) && tipo.length === 1) return svgSprite(tipo, pasta);
     estilo = ""; // peça de variante sem imagem: desenho vetorial normal
   }
   const desenho = DESENHOS[tipo] ?? `
