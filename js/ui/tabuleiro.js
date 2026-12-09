@@ -59,7 +59,7 @@ export class Tabuleiro {
   montar() {
     this.raiz.innerHTML = "";
     const el = document.createElement("div");
-    el.className = "tabuleiro";
+    el.className = `tabuleiro${this.colunas !== 8 || this.linhas !== 8 ? " tab-grande" : ""}`;
     el.style.setProperty("--cols", this.colunas);
     el.style.setProperty("--rows", this.linhas);
     el.style.setProperty("--anim", `${CONFIG.ANIMACAO_MS}ms`);
@@ -622,7 +622,7 @@ export class Tabuleiro {
         b.className = `promocao-opcao peca-estatica ${cor}`;
         b.style.animationDelay = `${i * 60}ms`;
         b.innerHTML = svgPeca(tipo);
-        b.title = { q: "Dama", r: "Torre", b: "Bispo", n: "Cavalo" }[tipo] || tipo;
+        b.title = { q: "Dama", r: "Torre", b: "Bispo", n: "Cavalo", a: "Arcebispo", c: "Chanceler", d: "Dragão" }[tipo] || tipo;
         b.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); fechar(tipo); });
         caixa.appendChild(b);
       });

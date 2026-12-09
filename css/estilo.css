@@ -2283,3 +2283,15 @@ body:not(:has(#tela-partida.ativa)) .mesa-social { display: none; }
 .cortina-nevoa .icone-nevoa { font-size: clamp(40px, 8vw, 72px); animation: nevoa-flutua 3s ease-in-out infinite alternate; }
 @keyframes cortina-entra { from { opacity: 0; } }
 @keyframes nevoa-flutua { to { transform: translateY(-8px) scale(1.06); } }
+
+/* ===================================================== Xadrez Gigante 10×10 */
+/* tabuleiro em foto da loja tem 8×8 casas: no 10×10 volta para as cores */
+html.tab-com-imagem .tabuleiro.tab-grande .tab-casas { background: none; }
+html.tab-com-imagem .tabuleiro.tab-grande .casa.clara { background: linear-gradient(135deg, color-mix(in srgb, var(--casa-clara, #f0d9b5) 70%, #fff), var(--casa-clara, #f0d9b5)); }
+html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-gradient(135deg, color-mix(in srgb, var(--casa-escura, #b58863) 88%, #fff), var(--casa-escura, #b58863)); }
+.tabuleiro.tab-grande .coord { font-size: clamp(7px, 1.15vw, 11px); }
+.gigante-pecas { list-style: none; padding: 0; margin: .4em 0 0; display: grid; gap: 8px; }
+.gigante-pecas li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: center; background: rgba(255,255,255,.05); border-radius: 12px; padding: 6px 10px; }
+.gigante-pecas .peca-estatica { width: 52px; height: 52px; display: block; }
+.gigante-pecas .peca-estatica svg { width: 100%; height: 100%; }
+.gigante-pecas small { display: block; opacity: .8; }

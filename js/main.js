@@ -164,7 +164,7 @@ let partida = null;
 // Só para testes automáticos (index.html?debug): expõe a partida atual no console.
 if (new URLSearchParams(location.search).has("debug")) Object.defineProperty(globalThis, "__chessnr", { get: () => ({ partida }) });
 
-const ICONE_VARIANTE = { rpg: "⚔ ", tps: "🔫 ", classico: "♟ ", aleatorio: "🃏 ", nevoa: "🌫️ " };
+const ICONE_VARIANTE = { rpg: "⚔ ", tps: "🔫 ", classico: "♟ ", aleatorio: "🃏 ", nevoa: "🌫️ ", gigante: "🏰 " };
 /** Chips "Modo de jogo" (Xadrez RPG / Chess TPS / Clássico) — a escolha fica salva.
  *  modo: "local" | "bot" — variantes com info.modos só aparecem onde funcionam. */
 function chipsVariante(modo) {

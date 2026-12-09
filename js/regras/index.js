@@ -8,6 +8,7 @@ import { RPG } from "./rpg.js";
 import { TPS } from "./tps.js";
 import { Aleatorio } from "./aleatorio.js";
 import { Nevoa } from "./nevoa.js";
+import { Gigante } from "./gigante.js";
 
 const VARIANTES = new Map();
 
@@ -32,3 +33,4 @@ registrarVariante(Classico);
 registrarVariante(TPS);      // xadrez com tiroteio 3D nas capturas (contra o bot e online)
 registrarVariante(Aleatorio); // clássico + cartas de casualidade que mudam as regras
 registrarVariante(Nevoa);     // só vê o que as suas peças alcançam; vence quem capturar o rei
+registrarVariante(Gigante);   // 10×10 com Arcebispo, Chanceler e Dragão

@@ -11,8 +11,8 @@ import { CONFIG } from "../config.js";
 import { tocar } from "./som.js";
 
 /** Valor material para o "+N" ao lado das capturas (tipos desconhecidos valem 0). */
-const VALOR = { p: 1, n: 3, b: 3, r: 5, q: 9 };
-const ORDEM_EXIBICAO = ["q", "r", "b", "n", "p"];
+const VALOR = { p: 1, n: 3, b: 3, d: 4, r: 5, a: 7, c: 8, q: 9 };
+const ORDEM_EXIBICAO = ["q", "c", "a", "r", "d", "b", "n", "p"];
 
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 

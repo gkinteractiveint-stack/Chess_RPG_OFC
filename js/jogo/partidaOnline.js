@@ -35,6 +35,7 @@ import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
 import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
 import { historicoNevoa, abrirRegrasNevoa } from "../ui/nevoaUI.js";
+import { abrirRegrasGigante } from "../ui/giganteUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import {
   registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
@@ -93,7 +94,7 @@ export class PartidaOnline {
     this.tiroteio = null;         // Chess TPS: tiroteio aberto agora
     this.dueloVisto = null;       // id do último duelo cuja tela já abriu
     this.lutando = Boolean(this.regras.batalha || this.regras.duelo); // variante com confronto
-    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas && !this.regras.nevoa;
+    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas && !this.regras.nevoa && !this.regras.gigante;
     this.cartaVista = null;       // Super Aleatório: n da última carta já mostrada (null = ainda não desenhou)
     this.revelando = false;
     if (this.lutando) precarregarMusica(Boolean(this.regras.duelo));
@@ -768,7 +769,7 @@ export class PartidaOnline {
       if (ok) this.cliente.desistir();
     });
     on("#btn-revanche", () => { tocar("pop"); this.cliente.pedirRevanche(); });
-    on("#btn-regras", () => (this.regras.nevoa ? abrirRegrasNevoa() : this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.regras.gigante ? abrirRegrasGigante() : this.regras.nevoa ? abrirRegrasNevoa() : this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-levantar", () => { tocar("pop"); this.cliente.levantar(); });
     on("#btn-fila", () => {
       tocar("pop");

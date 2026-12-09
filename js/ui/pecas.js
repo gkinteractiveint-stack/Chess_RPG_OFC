@@ -101,6 +101,44 @@ const DESENHOS = {
     <path class="pc-detalhe" d="M50 35 V43" opacity=".6"/>
     <ellipse class="pc-brilho" cx="38.5" cy="34" rx="2.6" ry="5" transform="rotate(-20 38.5 34)"/>
     <ellipse class="pc-brilho" cx="43" cy="62" rx="2.6" ry="7"/>`,
+
+  /* ---- Xadrez Gigante 10×10 ---- */
+
+  // Arcebispo (bispo + cavalo): mitra de bispo com crina de cavalo nas costas e ferradura na frente.
+  a: `${BASE}
+    <path class="pc-corpo" d="M36 75 C38 67 42 62 43 58 H57 C58 62 62 67 64 75 Z"/>
+    <path class="pc-corpo" d="M60 22 C66 20 72 24 73 31 C70 30 69 33 71 37 C67 37 67 41 68 45 C65 44 63 46 62 50 Z"/>
+    <path class="pc-corpo" d="M50 15 C63.5 25 66.5 38 61.5 48 Q59 53 50 53 Q41 53 38.5 48 C33.5 38 36.5 25 50 15 Z"/>
+    <path class="pc-corpo" d="M35.5 57 Q35.5 52 40.5 52 H59.5 Q64.5 52 64.5 57 Q64.5 60 60.5 60 H39.5 Q35.5 60 35.5 57 Z"/>
+    <path class="pc-corpo" d="M45 13 L50 3 L55 13 Q50 10.5 45 13 Z"/>
+    <path class="pc-detalhe" d="M44.5 29 V36 Q44.5 43 50 43 Q55.5 43 55.5 36 V29"/>
+    <circle class="pc-olho" cx="44.5" cy="30.5" r="1.1"/><circle class="pc-olho" cx="55.5" cy="30.5" r="1.1"/>
+    <ellipse class="pc-brilho" cx="42" cy="36" rx="2.6" ry="6.5" transform="rotate(18 42 36)"/>`,
+
+  // Chanceler (torre + cavalo): torre baixa com cabeça de cavalo saindo das ameias.
+  c: `${BASE}
+    <path class="pc-corpo" d="M33 75 L36 52 H64 L67 75 Z"/>
+    <path class="pc-corpo" d="M41 44 C40 36 42 29 46 24 C44 23 40 24 37 25 C34 26 32 23 34 20 C37 16 41 12 44 9 L46.5 4 L50 8.5 C54 8 58 9 61 12 C66 17 67 26 66 34 L65 44 Z"/>
+    <path class="pc-corpo" d="M29 52 V40 H37 V45 H44 V40 H56 V45 H63 V40 H71 V52 Z"/>
+    <path class="pc-corpo" d="M28 55 V52 Q28 49 31 49 H69 Q72 49 72 52 V55 Q72 58 69 58 H31 Q28 58 28 55 Z"/>
+    <path class="pc-detalhe" d="M38 66 H62 M50 58 V66 M44 66 V74 M56 66 V74"/>
+    <path class="pc-detalhe" d="M58 13 C62 18 63 26 62 33" opacity=".6"/>
+    <circle class="pc-olho" cx="46" cy="15.5" r="1.8"/>
+    <rect class="pc-brilho" x="32" y="42" width="3.5" height="8" rx="1.7"/>`,
+
+  // Dragão: cabeça com chifres, espinhos nas costas e asa aberta.
+  d: `${BASE}
+    <path class="pc-corpo" d="M57 60 C60 44 70 30 88 18 C86 28 88 36 85 43 C81 41 77 43 76 49 C72 47 68 50 67 56 C64 55 61 57 60 61 Z"/>
+    <path class="pc-detalhe" d="M62 55 C67 44 75 33 86 22 M75 49 C78 40 82 32 86 26" opacity=".5"/>
+    <path class="pc-corpo" d="M33 76 C33 64 38 57 44 51 C39 51 32 51 26 49 C20 47 17 42 20 38 L25 39 L22 33 C28 29 36 27 42 26 C45 21 48 17 52 14 L55 20 C62 23 68 33 68 46 C68 58 67 68 66 76 Z"/>
+    <path class="pc-corpo" d="M44 25 L40 8 L50 19 Z"/>
+    <path class="pc-corpo" d="M51 16 L56 3 L58 18 Z"/>
+    <path class="pc-corpo" d="M61 25 L69 24 L64 31 Z M65 35 L73 35 L67 41 Z M67 46 L74 48 L67 52 Z"/>
+    <path class="pc-detalhe" d="M22 42 C28 44 34 44 39 42"/>
+    <path class="pc-detalhe" d="M27 43 L28.5 46 L30 43 M33 43.5 L34.5 46.5 L36 43.5" opacity=".7"/>
+    <circle class="pc-olho" cx="40" cy="32" r="2.6"/>
+    <circle class="pc-olho" cx="24.5" cy="37" r="1.3"/>
+    <path class="pc-brilho" d="M38 58 C40 52 44 48 48 46 C45 51 42 56 41 62 Z"/>`,
 };
 
 /**
@@ -115,7 +153,8 @@ export function svgPeca(tipo, estilo = estiloAtual) {
   const desenho = DESENHOS[tipo] ?? `
     <circle class="pc-corpo" cx="50" cy="52" r="32"/>
     <text x="50" y="64" text-anchor="middle" font-size="34" font-weight="700" class="pc-letra">${String(tipo).toUpperCase()}</text>`;
-  const extra = estilo ? enfeite(tipo, estilo) : "";
+  // enfeites da loja só existem para as 6 peças clássicas
+  const extra = estilo && "pnbrqk".includes(tipo) && tipo.length === 1 ? enfeite(tipo, estilo) : "";
   // --d: atraso aleatório para as peças não piscarem/falarem todas juntas
   const atraso = extra ? ` style="--d:-${(Math.random() * 6).toFixed(2)}s"` : "";
   return `<svg viewBox="0 0 100 100" class="peca-svg${estilo ? ` estilo-${estilo}` : ""}"${atraso} aria-hidden="true">${desenho}${extra}</svg>`;

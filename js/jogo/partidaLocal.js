@@ -34,6 +34,7 @@ import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
 import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
 import { historicoNevoa, mostrarCortina, abrirRegrasNevoa } from "../ui/nevoaUI.js";
+import { abrirRegrasGigante } from "../ui/giganteUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
@@ -41,7 +42,7 @@ import { registrarPartida, contarBatalhas, avatarHtml } from "../perfil/perfil.j
 import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
 
 const NOME_COR = { brancas: "Brancas", pretas: "Pretas" };
-const VALOR = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const VALOR = { p: 1, n: 3, b: 3, d: 4, r: 5, a: 7, c: 8, q: 9 };
 /** Tempo mínimo de "pensamento" do bot: lances instantâneos parecem robóticos demais. */
 const PENSAR_MIN_MS = 550;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -124,7 +125,7 @@ export class PartidaLocal {
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
     this.tela.querySelector("#btn-girar").hidden = Boolean(this.bot);
-    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas && !regras.nevoa;
+    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas && !regras.nevoa && !regras.gigante;
 
     this.aplicarNevoa();
     const v = this.motor.visao();
@@ -601,7 +602,7 @@ export class PartidaLocal {
       this.girarPara(this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas");
     });
     on("#btn-desfazer", () => this.desfazer());
-    on("#btn-regras", () => (this.motor.regras.nevoa ? abrirRegrasNevoa() : this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.motor.regras.gigante ? abrirRegrasGigante() : this.motor.regras.nevoa ? abrirRegrasNevoa() : this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-nova", async () => {
       if (!this.motor.resultado && this.motor.lances.length) {
         const ok = await abrirModal({
