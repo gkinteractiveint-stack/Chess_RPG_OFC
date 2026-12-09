@@ -10,6 +10,7 @@ import { obterBanco, modoRede } from "../rede/banco.js";
 import { ouvirSalasPublicas, normalizarCodigo } from "./lobby.js";
 import { listarVariantes } from "../regras/index.js";
 import { abrirModal } from "../ui/modal.js";
+import { seletorVariante, ativarSeletorVariante } from "../ui/seletorVariante.js";
 import { toast } from "../ui/toast.js";
 import { tocar } from "../ui/som.js";
 import { moedasAtuais } from "../perfil/perfil.js";
@@ -147,16 +148,15 @@ export class TelaLobby {
     const chipsAposta = CONFIG.APOSTAS.map((v) => `
       <label class="chip"><input type="radio" name="aposta" value="${v}" ${v === 0 ? "checked" : ""} ${v > saldo ? "disabled" : ""}/>
       <span>${v === 0 ? "Sem aposta" : `🪙 ${v}`}</span></label>`).join("");
-    const opcoesVariante = listarVariantes().filter((v) => !v.modos || v.modos.includes("online")).map((v) => `<option value="${esc(v.id)}">${esc(v.nome)}</option>`).join("");
     const cfg = await abrirModal({
       titulo: "Criar sala",
       classe: "modal-config",
       conteudo: `
-        <label class="campo"><span>Nome da sala</span><input id="cs-nome" maxlength="30" /></label>
-        <div class="campo-duplo" style="margin-top:12px">
-          <label class="campo"><span>Variante</span><select id="cs-variante" class="seletor">${opcoesVariante}</select></label>
+        <div class="campo-duplo">
+          <label class="campo"><span>Nome da sala</span><input id="cs-nome" maxlength="30" /></label>
           <label class="campo"><span>Vagas na fila</span><input id="cs-vagas" type="number" min="1" max="20" value="${CONFIG.VAGAS_FILA}" /></label>
         </div>
+        ${seletorVariante("online")}
         <p class="rotulo">Controle de tempo</p>
         <div class="chips">${chipsTempo}</div>
         <p class="rotulo">🎰 Aposta de fichas <small>(cada jogador · você tem 🪙 ${saldo})</small></p>
@@ -164,14 +164,14 @@ export class TelaLobby {
         <p class="dica-aposta">Quem vencer leva as fichas dos dois. Empate e afogamento devolvem as fichas. Quem sair no meio perde a aposta. Partida com menos de 10 lances (desistiu ou saiu logo) é anulada: as fichas voltam para os dois.</p>
         <label class="interruptor"><input type="checkbox" id="cs-privada" /><i></i><span>Sala privada <small>(só entra quem tiver o código)</small></span></label>
         <label class="interruptor"><input type="checkbox" id="cs-espectadores" ${CONFIG.PERMITE_ESPECTADORES ? "checked" : ""}/><i></i><span>Permitir espectadores</span></label>`,
-      aoAbrir: (r) => { r.querySelector("#cs-nome").value = `Sala ${apelido.match(/^[aeiouáéíóú]/i) ? "da" : "do"} ${apelido}`.slice(0, 30); },
+      aoAbrir: (r) => { ativarSeletorVariante(r); r.querySelector("#cs-nome").value = `Sala ${apelido.match(/^[aeiouáéíóú]/i) ? "da" : "do"} ${apelido}`.slice(0, 30); },
       botoes: [
         { texto: "Cancelar", valor: null, classe: "secundario" },
         {
           texto: "Criar e entrar", classe: "primario",
           valor: (r) => ({
             nome: r.querySelector("#cs-nome").value.trim() || `Sala de ${apelido}`,
-            variante: r.querySelector("#cs-variante").value || CONFIG.VARIANTE_PADRAO,
+            variante: r.querySelector("input[name=variante]:checked")?.value || CONFIG.VARIANTE_PADRAO,
             tempo: r.querySelector("input[name=tempo]:checked")?.value || CONFIG.TEMPO_PADRAO,
             privada: r.querySelector("#cs-privada").checked,
             vagasFila: Math.max(1, Math.min(20, parseInt(r.querySelector("#cs-vagas").value, 10) || CONFIG.VAGAS_FILA)),

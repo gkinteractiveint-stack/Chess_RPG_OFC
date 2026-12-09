@@ -7,8 +7,9 @@ import { instalarDefsPecas, svgPeca } from "./ui/pecas.js";
 import { tocar, alternarMudo, estaMudo } from "./ui/som.js";
 import { toast } from "./ui/toast.js";
 import { abrirModal, mostrarCarregando } from "./ui/modal.js";
+import { seletorVariante, ativarSeletorVariante } from "./ui/seletorVariante.js";
 import { PartidaLocal } from "./jogo/partidaLocal.js";
-import { obterRegras, listarVariantes } from "./regras/index.js";
+import { obterRegras } from "./regras/index.js";
 import { niveisDoBot } from "./jogo/botGenerico.js";
 import { TelaLobby } from "./lobby/telaLobby.js";
 import { reservarSala, obterSala, normalizarCodigo } from "./lobby/lobby.js";
@@ -164,17 +165,6 @@ let partida = null;
 // Só para testes automáticos (index.html?debug): expõe a partida atual no console.
 if (new URLSearchParams(location.search).has("debug")) Object.defineProperty(globalThis, "__chessnr", { get: () => ({ partida }) });
 
-const ICONE_VARIANTE = { rpg: "⚔ ", tps: "🔫 ", classico: "♟ ", aleatorio: "🃏 ", nevoa: "🌫️ ", gigante: "🏰 " };
-/** Chips "Modo de jogo" (Xadrez RPG / Chess TPS / Clássico) — a escolha fica salva.
- *  modo: "local" | "bot" — variantes com info.modos só aparecem onde funcionam. */
-function chipsVariante(modo) {
-  const lista = listarVariantes().filter((v) => !v.modos || v.modos.includes(modo));
-  let salva = armazenamento.ler("xadrez.variante", CONFIG.VARIANTE_PADRAO);
-  if (!lista.some((v) => v.id === salva)) salva = CONFIG.VARIANTE_PADRAO;
-  return lista.map((v) => `
-    <label class="chip"><input type="radio" name="variante" value="${v.id}" ${v.id === salva ? "checked" : ""}/>
-    <span>${ICONE_VARIANTE[v.id] || "♟ "}${v.nome}</span></label>`).join("");
-}
 function lerVariante(raiz) {
   const v = raiz.querySelector("input[name=variante]:checked")?.value || CONFIG.VARIANTE_PADRAO;
   armazenamento.gravar("xadrez.variante", v);
@@ -197,7 +187,7 @@ async function configurarLocal() {
         <label class="campo"><span><i class="bolinha brancas"></i>Brancas</span><input id="nome-brancas" maxlength="20" /></label>
         <label class="campo"><span><i class="bolinha pretas"></i>Pretas</span><input id="nome-pretas" maxlength="20" /></label>
       </div>
-      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante("local")}</div>
+      ${seletorVariante("local", armazenamento.ler("xadrez.variante", CONFIG.VARIANTE_PADRAO))}
       <p class="rotulo">Controle de tempo</p>
       <div class="chips">${chips}</div>
       <label class="interruptor"><input type="checkbox" id="girar-auto" ${armazenamento.ler("xadrez.girarAuto") === "1" ? "checked" : ""}/>
@@ -216,6 +206,7 @@ async function configurarLocal() {
       },
     ],
     aoAbrir: (raiz) => {
+      ativarSeletorVariante(raiz);
       raiz.querySelector("#nome-brancas").value = apelido;
       raiz.querySelector("#nome-pretas").value = "Convidado";
     },
@@ -264,7 +255,7 @@ async function configurarBot() {
     titulo: "Desafiar o bot 🤖",
     classe: "modal-config",
     conteudo: `
-      <p class="rotulo">Modo de jogo</p><div class="chips">${chipsVariante("bot")}</div>
+      ${seletorVariante("bot", armazenamento.ler("xadrez.variante", CONFIG.VARIANTE_PADRAO))}
       <p class="rotulo">Nível</p><div class="chips">${chipsNivel}</div>
       <p class="rotulo">Você joga de</p><div class="chips">${chipsCor}</div>
       <p class="rotulo">Controle de tempo</p><div class="chips">${chipsTempo}</div>`,
@@ -280,6 +271,7 @@ async function configurarBot() {
         }),
       },
     ],
+    aoAbrir: ativarSeletorVariante,
   });
   if (!escolha) return;
   armazenamento.gravar("xadrez.botNivel", escolha.nivel);
