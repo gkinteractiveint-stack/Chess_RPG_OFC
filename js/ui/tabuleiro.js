@@ -25,6 +25,7 @@
  */
 import { svgPeca } from "./pecas.js";
 import { CenarioBombing } from "./bombingUI.js";
+import { CenarioClashing } from "./clashingUI.js";
 import { explosao, respingo } from "./efeitos.js";
 import { tocar } from "./som.js";
 import { CONFIG } from "../config.js";
@@ -67,6 +68,7 @@ export class Tabuleiro {
     el.innerHTML = `
       <div class="tab-casas"></div>
       <div class="tab-cenario"></div>
+      <div class="tab-clash"></div>
       <div class="tab-marcas"></div>
       <div class="tab-pecas"></div>
       <div class="tab-efeitos"></div>`;
@@ -77,6 +79,7 @@ export class Tabuleiro {
     this.camPecas = el.querySelector(".tab-pecas");
     this.camEfeitos = el.querySelector(".tab-efeitos");
     this.cenario = new CenarioBombing(this, el.querySelector(".tab-cenario"));
+    this.clash = new CenarioClashing(this, el.querySelector(".tab-clash"));
     this.desenharCasas();
     // comprou/equipou outro estilo de peças na loja: redesenha as peças na hora
     document.addEventListener("visual-mudou", () => {
@@ -332,6 +335,7 @@ export class Tabuleiro {
   atualizarVidas(mapa) {
     for (const [casa, el] of Object.entries(this.els)) {
       const p = mapa[casa];
+      el.classList.toggle("com-escudo", Boolean(p?.escudo));
       if (!p?.hpMax) { el.classList.remove("ferida"); continue; }
       const k = Math.max(0, p.hp / p.hpMax);
       el.style.setProperty("--vida", k);
@@ -384,6 +388,7 @@ export class Tabuleiro {
       setTimeout(() => el.classList.remove("movendo"), CONFIG.ANIMACAO_MS * 2);
     }
     this.cenario.reposicionar();
+    this.clash.reposicionar();
     this.el.classList.add("girando");
     setTimeout(() => this.el.classList.remove("girando"), 600);
     this.definirUltimoLance(this.ultimo);
@@ -516,6 +521,8 @@ export class Tabuleiro {
     if (!casa) return;
     const c = this.centro(casa);
     respingo(this.camEfeitos, c.x, c.y);
+    // Clashing: a mão de cartas usa o clique (escolher a casa da carta).
+    if (this.op.aoClicarCasa?.(casa)) return;
 
     // Clique numa rota verde → joga.
     if (this.selecionada && this.legais.some((l) => l.para === casa)) {

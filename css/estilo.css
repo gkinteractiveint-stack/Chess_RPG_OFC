@@ -2476,3 +2476,173 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .bombing-itens li { display: flex; gap: 10px; align-items: center; }
 .bombing-itens .bombing-icone { width: 40px; height: 40px; }
 .bombing-itens small { display: block; color: var(--texto-2); }
+
+/* ===================================================================== */
+/* Clashing: mão de cartas, energia, muralhas, escudos e a batalha       */
+/* ===================================================================== */
+/* sem z-index: fica entre as casas e as marcas/peças pela ordem do HTML */
+.tab-clash { position: absolute; inset: 0; pointer-events: none; }
+.cl {
+  position: absolute; left: 0; top: 0;
+  width: calc(100% / var(--cols)); height: calc(100% / var(--rows));
+  transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%));
+  container-type: size; display: grid; place-items: center;
+}
+/* Muralha: bloco de pedra com as rodadas que faltam */
+.cl-muro::before {
+  content: ""; position: absolute; inset: 5%; border-radius: 10%;
+  background:
+    linear-gradient(0deg, transparent 31%, rgba(0,0,0,.28) 32% 35%, transparent 36% 64%, rgba(0,0,0,.28) 65% 68%, transparent 69%),
+    linear-gradient(90deg, transparent 48%, rgba(0,0,0,.25) 49% 52%, transparent 53%),
+    linear-gradient(160deg, #b9a58c, #7d6a55 60%, #5a4a3a);
+  box-shadow: inset 0 4cqmin 0 rgba(255,255,255,.2), inset 0 -6cqmin 0 rgba(0,0,0,.3), 0 4cqmin 6cqmin rgba(0,0,0,.45);
+}
+.cl-muro b {
+  position: absolute; right: 6%; top: 6%; z-index: 1; min-width: 26cqmin; height: 26cqmin; padding: 0 4cqmin;
+  display: grid; place-items: center; border-radius: 99px; font: 800 17cqmin/1 var(--fonte-titulo);
+  background: #1b1f33; color: #fff; box-shadow: 0 0 0 2cqmin rgba(255,255,255,.7);
+}
+.cl-muro.surgindo { animation: muro-sobe .45s var(--mola); }
+@keyframes muro-sobe { from { transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100% - 60%)); opacity: 0; } }
+.cl-muro.caindo { animation: muro-cai .42s ease-in forwards; }
+@keyframes muro-cai { to { opacity: 0; filter: blur(2px); } }
+/* Área de invocação e casas-alvo da carta escolhida */
+.cl-zona { background: rgba(255, 209, 102, .16); box-shadow: inset 0 0 0 1px rgba(255, 209, 102, .35); }
+.cl-alvo i {
+  width: 34%; height: 34%; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff4c9, var(--ouro) 55%, var(--ouro-escuro));
+  box-shadow: 0 0 0 3px rgba(255, 209, 102, .3), 0 0 16px rgba(255, 209, 102, .9);
+  animation: ponto-pulsa 1.3s ease-in-out infinite;
+}
+.cl-alvo-aliada i, .cl-alvo-inimiga i { width: 92%; height: 92%; background: none; border-radius: 18%; box-shadow: inset 0 0 0 4cqmin var(--ouro), 0 0 14px rgba(255, 209, 102, .8); }
+.cl-alvo-inimiga i { box-shadow: inset 0 0 0 4cqmin #ff6b6b, 0 0 14px rgba(255, 80, 80, .85); }
+/* Invocação planejada (fantasma) */
+.cl-fantasma { opacity: .62; animation: fantasma 1.4s ease-in-out infinite; }
+.cl-fantasma .mc-arte-peca { width: 82%; height: 82%; }
+.cl-fantasma .mc-arte-icone { font-size: 52cqmin; }
+.cl-fantasma .cl-x {
+  position: absolute; right: 4%; top: 4%; width: 24cqmin; height: 24cqmin; display: grid; place-items: center;
+  border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: 13cqmin; font-weight: 800;
+}
+@keyframes fantasma { 50% { opacity: .85; transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100% - 3%)); } }
+/* Escudo numa peça */
+.peca.com-escudo::after {
+  content: ""; position: absolute; inset: 4%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 50% 40%, rgba(120, 200, 255, 0) 55%, rgba(120, 200, 255, .38) 72%, rgba(190, 235, 255, .7) 80%, rgba(120, 200, 255, 0) 84%);
+  animation: escudo-gira 2.4s ease-in-out infinite;
+}
+@keyframes escudo-gira { 50% { transform: scale(1.06); filter: brightness(1.25); } }
+.peca.golpeando .peca-corpo { transform: scale(1.25); filter: drop-shadow(0 0 10px #ffb347); }
+.peca.investindo .peca-corpo { animation: investir .36s ease-out; }
+@keyframes investir { 40% { transform: translateY(-14%) scale(1.15); } }
+/* Efeitos da batalha (camada de efeitos, por cima das peças) */
+.cl-fx { pointer-events: none; }
+.cl-fx::before { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+.cl-fx-golpe::before { background: radial-gradient(circle, #fff7d6 0 18%, #ffb347 35%, rgba(255, 80, 40, .6) 55%, transparent 70%); animation: fx-estoura .8s ease-out forwards; }
+.cl-fx-raio::before { background: radial-gradient(circle, #fff 0 15%, #9fd8ff 35%, rgba(80, 120, 255, .5) 55%, transparent 70%); animation: fx-estoura .65s ease-out forwards; }
+.cl-fx-raio::after {
+  content: ""; position: absolute; left: 42%; width: 16%; bottom: 40%; height: 900%;
+  background: linear-gradient(0deg, #fff, #9fd8ff 40%, transparent); filter: drop-shadow(0 0 8px #7ab8ff);
+  clip-path: polygon(40% 0, 70% 0, 55% 40%, 85% 40%, 30% 100%, 45% 55%, 15% 55%); animation: fx-raio .5s ease-out forwards;
+}
+@keyframes fx-raio { from { opacity: 1; } to { opacity: 0; } }
+.cl-fx-escudo::before, .cl-fx-escudo-quebra::before { inset: -6%; box-shadow: 0 0 0 4cqmin rgba(150, 215, 255, .9), 0 0 22px rgba(120, 200, 255, .9); animation: fx-estoura .7s ease-out forwards; }
+.cl-fx-escudo-quebra::before { box-shadow: 0 0 0 4cqmin rgba(255, 255, 255, .95), 0 0 26px rgba(150, 215, 255, 1); animation: fx-quebra .6s ease-out forwards; }
+.cl-fx-cura::before { background: radial-gradient(circle, rgba(255, 120, 160, .75), transparent 65%); animation: fx-estoura .9s ease-out forwards; }
+.cl-fx-cura::after { content: "❤️"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 50cqmin; animation: fx-sobe .9s ease-out forwards; }
+.cl-fx-promove::before { background: radial-gradient(circle, rgba(255, 220, 120, .9), transparent 65%); animation: fx-estoura .9s ease-out forwards; }
+.cl-fx-portal::before { background: radial-gradient(circle, transparent 30%, rgba(255, 209, 102, .85) 45%, transparent 62%); animation: fx-portal .7s ease-out forwards; }
+.cl-fx-portal.pretas::before { background: radial-gradient(circle, transparent 30%, rgba(178, 120, 255, .85) 45%, transparent 62%); }
+@keyframes fx-estoura { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+@keyframes fx-quebra { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; filter: blur(3px); } }
+@keyframes fx-sobe { from { transform: translateY(10%) scale(.6); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(-60%) scale(1.1); opacity: 0; } }
+@keyframes fx-portal { from { transform: scale(.2) rotate(0); opacity: 1; } to { transform: scale(1.3) rotate(180deg); opacity: 0; } }
+/* Faixa "⚔ Rodada N" sobre o tabuleiro */
+.clash-faixa {
+  position: absolute; left: 50%; top: 50%; z-index: 45; pointer-events: none; white-space: nowrap;
+  padding: 10px 26px; border-radius: 14px; font: 800 clamp(22px, 6vmin, 40px)/1 var(--fonte-titulo); color: #fff;
+  background: linear-gradient(180deg, rgba(255, 140, 60, .95), rgba(214, 60, 30, .95));
+  box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 0 3px rgba(255,255,255,.25);
+  transform: translate(-50%, -50%); animation: faixa-clash 1.4s var(--suave) forwards;
+}
+@keyframes faixa-clash {
+  0% { transform: translate(-50%, -50%) scale(.4); opacity: 0; }
+  18% { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
+  75% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -80%) scale(.95); opacity: 0; }
+}
+
+/* Barra da mão */
+.mao-clash {
+  margin: 8px 0 2px; padding: 8px 10px 10px; border-radius: 14px;
+  background: rgba(16,19,35,.78); border: 1px solid var(--borda);
+  display: grid; gap: 8px;
+}
+.mao-clash[hidden] { display: none; }
+.mc-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 800; font-size: 14px; }
+.mc-energia { display: inline-flex; align-items: center; gap: 4px; color: #ffe27a; }
+.mc-energia b { font-size: 18px; }
+.mc-energia small { color: var(--texto-2); font-size: 12px; }
+.mc-pips { display: inline-flex; gap: 2px; margin-left: 4px; }
+.mc-pips i { width: 7px; height: 12px; border-radius: 3px; background: rgba(255,255,255,.12); }
+.mc-pips i.cheio { background: linear-gradient(180deg, #fff09a, #ffb800); box-shadow: 0 0 6px rgba(255, 200, 0, .6); }
+.mc-pips i.reservado { background: rgba(255, 200, 0, .35); }
+.mc-energia.piscando { animation: energia-pisca .5s ease-in-out 2; }
+@keyframes energia-pisca { 50% { color: #ff6b6b; transform: scale(1.12); } }
+.mc-rodada { color: var(--texto-2); font-size: 12px; }
+.mc-vidas { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; letter-spacing: -1px; }
+.mc-vidas small { color: var(--texto-2); letter-spacing: 0; }
+.mc-mao { display: flex; gap: 7px; overflow-x: auto; padding: 6px 2px 4px; scrollbar-width: none; min-height: 112px; }
+.mc-mao::-webkit-scrollbar { display: none; }
+.mc-vazia { margin: auto; color: var(--texto-2); font-size: 13px; }
+.mc-carta {
+  position: relative; flex: 0 0 78px; height: 108px; padding: 18px 4px 5px; border-radius: 12px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--texto); font: inherit;
+  background: linear-gradient(170deg, #2f3962, #1c2242); border: 2px solid rgba(255,255,255,.14);
+  box-shadow: 0 6px 14px rgba(0,0,0,.35); transition: transform .18s var(--mola), opacity .2s, border-color .2s;
+}
+.mc-carta.feitico { background: linear-gradient(170deg, #4a2f66, #261a40); }
+.mc-carta:not(:disabled):hover { transform: translateY(-4px); }
+.mc-carta.sel { transform: translateY(-8px) scale(1.04); border-color: var(--ouro); box-shadow: 0 0 0 3px rgba(255,209,102,.35), 0 10px 22px rgba(0,0,0,.45); }
+.mc-carta.usada { opacity: .45; border-style: dashed; border-color: var(--verde); transform: scale(.94); }
+.mc-carta.usada::after { content: "✔"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 34px; color: var(--verde); text-shadow: 0 2px 6px rgba(0,0,0,.6); }
+.mc-carta.cara { filter: grayscale(.85) brightness(.75); }
+.mc-carta:disabled { cursor: default; }
+.mao-clash .mc-carta:disabled { filter: brightness(.8); }
+.mc-custo {
+  position: absolute; left: -5px; top: -7px; width: 24px; height: 24px; display: grid; place-items: center;
+  border-radius: 50%; font: 800 14px/1 var(--fonte-titulo); color: #2a1d00;
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc400 60%, #c98a00); box-shadow: 0 2px 6px rgba(0,0,0,.5);
+}
+.mc-arte-peca { width: 44px; height: 44px; display: block; }
+.mc-arte-peca svg { width: 100%; height: 100%; }
+.mc-arte-icone { font-size: 30px; line-height: 44px; height: 44px; }
+.mc-nome { font-weight: 800; font-size: 12px; }
+.mc-poder { font-size: 9px; line-height: 1.15; color: var(--texto-2); text-align: center; }
+.mc-acoes { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mc-dica { font-size: 12.5px; color: var(--texto-2); }
+.mc-pronto {
+  flex: none; padding: 10px 20px; border-radius: 999px; border: 0; cursor: pointer;
+  font: 800 15px/1 var(--fonte-titulo); color: #2a1d00;
+  background: linear-gradient(180deg, #ffe08a, var(--ouro-escuro)); box-shadow: 0 4px 0 #b07d0a, 0 8px 16px rgba(0,0,0,.35);
+}
+.mc-pronto:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
+.mc-pronto:not(:disabled):active { transform: translateY(3px); box-shadow: 0 1px 0 #b07d0a; }
+.mao-clash.mc-oculta .mc-mao { filter: blur(10px); pointer-events: none; }
+/* Regras */
+.clash-cartas-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.clash-cartas-lista li { display: flex; gap: 12px; align-items: center; }
+.clash-cartas-lista small { display: block; color: var(--texto-2); }
+.mc-carta.mini { flex: none; width: 46px; height: 52px; padding: 6px 2px 2px; cursor: default; }
+.mc-carta.mini .mc-arte-peca { width: 34px; height: 34px; }
+.mc-carta.mini .mc-arte-icone { font-size: 24px; line-height: 34px; height: 34px; }
+.mc-carta.mini .mc-custo { width: 19px; height: 19px; font-size: 11px; left: -6px; top: -6px; }
+/* PC: mão compacta (infos à esquerda, cartas à direita) e o tabuleiro cede espaço para ela caber sem rolar */
+@media (min-width: 901px) {
+  .partida.com-mao-clash { --tam-tab: min(calc(100vh - 410px), calc(100vw - 420px), 780px); }
+  .mao-clash { grid-template-columns: 158px 1fr; grid-template-areas: "topo mao" "acoes mao"; align-items: center; column-gap: 12px; row-gap: 6px; }
+  .mc-topo { grid-area: topo; flex-direction: column; align-items: flex-start; gap: 3px; }
+  .mc-mao { grid-area: mao; min-height: 0; }
+  .mc-acoes { grid-area: acoes; flex-direction: column; align-items: stretch; gap: 6px; }
+  .mc-dica { font-size: 11.5px; }
+}

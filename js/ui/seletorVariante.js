@@ -6,10 +6,10 @@
 import { CONFIG } from "../config.js";
 import { listarVariantes } from "../regras/index.js";
 
-const ORDEM = ["classico", "nevoa", "gigante", "aleatorio", "rpg", "tps", "bombing"];
+const ORDEM = ["classico", "nevoa", "gigante", "aleatorio", "rpg", "tps", "bombing", "clashing"];
 const CAPAS = new Set(ORDEM);
 /** Enquanto a imagem do cartão não existir em assets/cards/, mostra este ícone. */
-const ICONE = { bombing: "💣" };
+const ICONE = { bombing: "💣", clashing: "🃏" };
 const posicao = (id) => (ORDEM.includes(id) ? ORDEM.indexOf(id) : ORDEM.length);
 
 export function seletorVariante(modo, selecionada = CONFIG.VARIANTE_PADRAO) {

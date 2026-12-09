@@ -18,12 +18,12 @@ export function historicoNevoa(sans, cor) {
  * Cobre o tabuleiro até o próximo jogador tocar em "Estou pronto".
  * Devolve { promessa, fechar } — fechar() remove sem resolver (nova partida, sair).
  */
-export function mostrarCortina(raiz, cor) {
+export function mostrarCortina(raiz, cor, icone = "🌫️") {
   raiz.querySelector(".cortina-nevoa")?.remove();
   const el = document.createElement("div");
   el.className = "cortina-nevoa";
   el.innerHTML = `<div>
-      <div class="icone-nevoa">🌫️</div>
+      <div class="icone-nevoa">${icone}</div>
       <h3>Vez das ${NOME[cor]}</h3>
       <p>Passe o aparelho. Quem acabou de jogar, não olhe!</p>
       <button class="botao primario">👁 Estou pronto</button>

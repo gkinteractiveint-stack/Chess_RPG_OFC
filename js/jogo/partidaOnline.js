@@ -37,6 +37,7 @@ import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } fr
 import { historicoNevoa, abrirRegrasNevoa } from "../ui/nevoaUI.js";
 import { abrirRegrasGigante } from "../ui/giganteUI.js";
 import { BarraBomba, filtrarBomba, abrirRegrasBombing } from "../ui/bombingUI.js";
+import { MaoClashing, animarRodada, abrirRegrasClashing } from "../ui/clashingUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import {
   registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
@@ -83,6 +84,7 @@ export class PartidaOnline {
       },
       podeSelecionar: (_c, peca) => this.possoJogar() && peca.cor === this.cliente.minhaCor,
       aoJogar: (j) => this.jogar(j),
+      aoClicarCasa: (casa) => this.mao.clicarCasa(casa),
     });
     this.batalha = new TelaBatalha({
       aoComando: (acao) => this.cliente.responder(acao),
@@ -99,10 +101,17 @@ export class PartidaOnline {
     this.tiroteio = null;         // Chess TPS: tiroteio aberto agora
     this.dueloVisto = null;       // id do último duelo cuja tela já abriu
     this.lutando = Boolean(this.regras.batalha || this.regras.duelo); // variante com confronto
-    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas && !this.regras.nevoa && !this.regras.gigante && !this.regras.bombing;
+    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas && !this.regras.nevoa && !this.regras.gigante && !this.regras.bombing && !this.regras.clashing;
     this.barra = BarraBomba.da(tela);
     this.barra.mostrar(Boolean(this.regras.bombing));
     this.barra.configurar({ aoMudar: () => this.selecionarRei() });
+    // Clashing: mão de cartas; o plano vai para o host como um lance.
+    this.tokenClash = 0;
+    this.animandoClash = false;
+    this.tabuleiro.clash.limpar();
+    this.mao = MaoClashing.da(tela);
+    this.mao.configurar({ aoEnviar: (j) => this.jogar(j) });
+    this.mao.mostrar(Boolean(this.regras.clashing), this.tabuleiro);
     this.cartaVista = null;       // Super Aleatório: n da última carta já mostrada (null = ainda não desenhou)
     this.revelando = false;
     if (this.lutando) precarregarMusica(Boolean(this.regras.duelo));
@@ -252,6 +261,7 @@ export class PartidaOnline {
     // Perfil: só paga moedas de uma partida que eu estava jogando (não de uma que já terminou quando entrei).
     if (p && !p.resultado && this.cliente.minhaCor) this.jogueiEsta = this.cliente.minhaCor;
     if (this.lutando && this.tratarRPG(est)) return; // a tela da batalha/tiroteio está no comando
+    if (this.animandoClash) return; // Clashing: a rodada está passando na tela; redesenha no fim
     const extras = this.regras.extras?.(est) || null;
     const nCarta = extras?.carta?.n || 0;
     this.tabuleiro.definirNevoa(this.ladoNevoa(), this.regras.visao);
@@ -263,8 +273,13 @@ export class PartidaOnline {
         const novaCarta = this.cartaVista !== null && nCarta !== this.cartaVista;
         // Defesa venceu a batalha (ou a Contra-Captura matou o atacante): ninguém desliza.
         const animado = (lance.batalha && !lance.batalha.capturou) || lance.semDeslize ? null : lance;
-        this.tabuleiro.render(novaCarta && extras.pecasAntes ? extras.pecasAntes : pecas, { lance: animado });
-        this.somDoLance(lance, est);
+        if (lance.clashing) {
+          if (lance.rodada) this.animarClash(extras);
+          else tocar("carta");
+        } else {
+          this.tabuleiro.render(novaCarta && extras.pecasAntes ? extras.pecasAntes : pecas, { lance: animado });
+          this.somDoLance(lance, est);
+        }
         if (novaCarta) this.mostrarCarta(extras.carta);
       } else if (nLances === 0 && this.nExibido > 0) {
         // Partida nova (revanche / outra dupla): peças voltam e caem de novo.
@@ -280,6 +295,7 @@ export class PartidaOnline {
       this.nExibido = nLances;
     }
     this.atualizarBombing(est, extras);
+    this.atualizarClashing(est, extras);
     if (!this.revelando) this.cartaVista = nCarta; // entrou no meio / ressincronizou: não reprisa carta velha
     this.tabuleiro.definirUltimoLance(p?.lances?.[nLances - 1] || null);
     this.tabuleiro.definirXeque(this.regras.casaEmXeque(est));
@@ -388,6 +404,38 @@ export class PartidaOnline {
     this.barra.atualizar(extras, cor, podeAgir, casaRei);
   }
 
+  /** Clashing: a rodada fechou — as peças lutam na tela; depois mostra o estado de agora. */
+  async animarClash(extras) {
+    if (!extras?.anterior) return;
+    const token = ++this.tokenClash;
+    this.animandoClash = true;
+    this.tabuleiro.bloquear(true);
+    this.atualizarClashing(this.estadoRegras(), extras, false);
+    this.atualizarStatus();
+    try {
+      await animarRodada(this.tabuleiro, extras.anterior, () => token !== this.tokenClash || this.fechada);
+    } catch (err) { console.error(err); }
+    if (token !== this.tokenClash || this.fechada) return;
+    this.animandoClash = false;
+    this.tabuleiro.render(this.regras.pecas(this.estadoRegras()));
+    this.desenharTabuleiro();
+    this.atualizarStatus();
+    this.verificarFim();
+  }
+
+  atualizarClashing(est, extras, pode = this.possoJogar()) {
+    if (!this.regras.clashing || !extras) return;
+    const p = this.partida;
+    const minha = this.cliente.minhaCor;
+    this.mao.mostrar(Boolean(minha), this.tabuleiro); // quem assiste não vê a mão de ninguém
+    if (!this.animandoClash) this.tabuleiro.clash.muralhas(extras.muralhas);
+    if (!minha) return;
+    const aviso = this.animandoClash ? "⚔ As peças estão lutando…" : !p ? "A partida ainda não começou"
+      : p.resultado ? "Partida encerrada" : this.pendente ? "Plano enviado!"
+      : "Esperando o rival escolher as cartas…";
+    this.mao.atualizar(extras, minha, pode && !this.animandoClash, this.regras.pecas(est), aviso);
+  }
+
   selecionarRei() {
     if (!this.possoJogar()) return;
     const pecas = this.regras.pecas(this.estadoRegras());
@@ -400,6 +448,18 @@ export class PartidaOnline {
     if (!this.possoJogar()) return false;
     const r = this.regras.aplicar(this.estadoRegras(), jogada);
     if (r.erro) return false;
+    if (this.regras.clashing) {
+      // Plano escondido: só o host (e eu) sabemos. Se fechou a rodada, a batalha passa já.
+      this.chaveExibida = this.regras.serializar(r.estado);
+      this.nExibido += 1;
+      this.pendente = true;
+      this.cliente.jogar(jogada);
+      const extras = this.regras.extras(r.estado);
+      if (r.lance.rodada) this.animarClash(extras);
+      else { tocar("carta"); this.atualizarClashing(r.estado, extras, false); }
+      this.painel.definirStatus("Plano enviado!", "bot");
+      return true;
+    }
     if (r.lance.pendente) {
       // Investida sobre quem tem contra-ataque: a peça só anda depois da decisão.
       this.tabuleiro.voltar(this.tabuleiro.els[jogada.de]);
@@ -443,7 +503,7 @@ export class PartidaOnline {
       this.painel.definirStatus(podeSentar ? "Sente-se para jogar! 🪑" : posFila ? `🎫 Você é o #${posFila} da fila` : `Aguardando jogadores… (${sentados}/2)`, "bot");
       return;
     }
-    if (p.resultado) {
+    if (p.resultado && !this.animandoClash) {
       const fimMesa = sentados < 2;
       const gira = e.fila.length && !fimMesa;
       this.painel.definirStatus(`${textoResultado(p.resultado)}${gira ? " · 🔄 a mesa vai girar" : fimMesa ? " · aguardando jogadores" : ""}`, "fim");
@@ -458,6 +518,14 @@ export class PartidaOnline {
     if (pend?.tipo === "batalha") { this.painel.definirStatus("⚔ Batalha em andamento!", "xeque"); return; }
     if (pend?.tipo === "duelo" || this.tiroteio) { this.painel.definirStatus("🔫 Tiroteio em andamento!", "xeque"); return; }
     const vez = this.regras.vezDe(est);
+    if (this.regras.clashing) {
+      const nome = nomeDe(e, e.mesa[vez]);
+      if (this.animandoClash) this.painel.definirStatus("⚔ Batalha! As peças agem sozinhas", "xeque");
+      else if (minha === vez) this.painel.definirStatus(this.pendente ? "Plano enviado!" : "Escolha suas cartas e toque em Pronto", vez);
+      else if (minha) this.painel.definirStatus(`${nome} está escolhendo as cartas…`, vez);
+      else this.painel.definirStatus(`${posFila ? `🎫 #${posFila} na fila` : "👁 Assistindo"} · ${nome} escolhe as cartas`, vez);
+      return;
+    }
     const xeque = this.regras.casaEmXeque(est);
     const nomeVez = nomeDe(e, e.mesa[vez]);
     if (minha === vez) this.painel.definirStatus(xeque ? "Xeque! Defenda seu rei!" : "Sua vez!", xeque ? "xeque" : vez);
@@ -669,7 +737,7 @@ export class PartidaOnline {
     const chave = p.tabuleiro + p.resultado.tipo;
     if (this.resultadoVisto === chave) return;
     const { html: blocoMoedas, minha, venci, perdi, anulada } = this.pagarFim();
-    if (this.batalha.aberta || this.tiroteio) return; // o rei caiu na batalha: o resultado aparece depois da fanfarra
+    if (this.batalha.aberta || this.tiroteio || this.animandoClash) return; // o rei caiu na batalha: o resultado aparece depois da fanfarra
     this.resultadoVisto = chave;
     const res = p.resultado;
     const e = this.estado;
@@ -798,7 +866,7 @@ export class PartidaOnline {
       if (ok) this.cliente.desistir();
     });
     on("#btn-revanche", () => { tocar("pop"); this.cliente.pedirRevanche(); });
-    on("#btn-regras", () => (this.regras.bombing ? abrirRegrasBombing() : this.regras.gigante ? abrirRegrasGigante() : this.regras.nevoa ? abrirRegrasNevoa() : this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.regras.clashing ? abrirRegrasClashing() : this.regras.bombing ? abrirRegrasBombing() : this.regras.gigante ? abrirRegrasGigante() : this.regras.nevoa ? abrirRegrasNevoa() : this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-levantar", () => { tocar("pop"); this.cliente.levantar(); });
     on("#btn-fila", () => {
       tocar("pop");
@@ -870,6 +938,8 @@ export class PartidaOnline {
     this.tiroteio = null;
     this.chat.destruir();
     this.barra.mostrar(false);
+    this.tokenClash++;
+    this.mao.mostrar(false);
     pararMusicaTabuleiro();
     this.fecharJanelaFim();
     this.menu.fechar({ silencioso: true });

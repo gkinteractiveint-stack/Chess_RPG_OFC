@@ -36,6 +36,7 @@ import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } fr
 import { historicoNevoa, mostrarCortina, abrirRegrasNevoa } from "../ui/nevoaUI.js";
 import { abrirRegrasGigante } from "../ui/giganteUI.js";
 import { BarraBomba, filtrarBomba, abrirRegrasBombing } from "../ui/bombingUI.js";
+import { MaoClashing, animarRodada, abrirRegrasClashing } from "../ui/clashingUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
@@ -79,6 +80,11 @@ export class PartidaLocal {
     // Bombing: botão "Soltar bomba" — ao ligar/desligar, o Rei já mostra as casas de novo.
     this.barra = BarraBomba.da(tela);
     this.barra.configurar({ aoMudar: () => this.selecionarRei() });
+    // Clashing: a mão de cartas; "Pronto" manda o plano pelo mesmo caminho de um lance.
+    this.mao = MaoClashing.da(tela);
+    this.mao.configurar({ aoEnviar: (j) => (this.vezDoBot() || this.animandoClash ? false : this.jogar(j)) });
+    this.tokenClash = 0;
+    this.animandoClash = false;
     this.ligarBotoes();
     this.novaPartida();
   }
@@ -118,6 +124,7 @@ export class PartidaLocal {
         // Pode mexer quem estiver na vez — menos o bot, que joga sozinho.
         podeSelecionar: (_casa, peca) => !this.motor.resultado && !this.motor.pendencia && peca.cor === this.motor.vezDe && !this.vezDoBot(),
         aoJogar: (jogada) => (this.vezDoBot() ? false : this.jogar(jogada)),
+        aoClicarCasa: (casa) => this.mao.clicarCasa(casa),
       });
     }
     // Contra o bot, o humano fica sempre "sentado" do lado dele.
@@ -133,8 +140,11 @@ export class PartidaLocal {
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
     this.tela.querySelector("#btn-girar").hidden = Boolean(this.bot);
-    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas && !regras.nevoa && !regras.gigante && !regras.bombing;
+    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas && !regras.nevoa && !regras.gigante && !regras.bombing && !regras.clashing;
     this.barra.mostrar(Boolean(regras.bombing));
+    this.pararClash();
+    this.tabuleiro.clash.limpar();
+    this.mao.mostrar(Boolean(regras.clashing), this.tabuleiro);
     this.tabuleiro.cenario.atualizar(null); // tabuleiro novo (sorteado de novo): nada de animar a troca
 
     this.aplicarNevoa();
@@ -176,6 +186,7 @@ export class PartidaLocal {
 
   /** Desenha um lance concluído (normal, captura aceita ou fim de batalha). */
   mostrarLance(lance) {
+    if (lance.clashing) { this.mostrarClash(lance); return; }
     const v = this.motor.visao();
     // Se a defesa venceu a batalha (ou a Contra-Captura matou o atacante), ninguém desliza.
     const animado = (lance.batalha && !lance.batalha.capturou) || lance.semDeslize ? null : lance;
@@ -197,12 +208,49 @@ export class PartidaLocal {
   }
 
   depoisDoLance() {
+    // Névoa e Clashing a dois no mesmo aparelho: quem joga a seguir não pode ver o que o outro fez.
+    const passar = (this.motor.regras.nevoa || this.motor.regras.clashing) && !this.bot && !this.motor.resultado;
+    if (passar && this.motor.regras.clashing) this.mao.ocultar(true);
     this.atualizarTudo();
-    if (this.motor.regras.nevoa && !this.bot && !this.motor.resultado) { this.passarAparelho(); return; }
+    if (passar) { this.passarAparelho(); return; }
     if (this.config.girarAuto && !this.motor.resultado) {
       setTimeout(() => this.girarPara(this.motor.vezDe), CONFIG.ANIMACAO_MS + 250);
     }
     this.agendarBot();
+  }
+
+  /* ---------------------------------------------------------- Clashing */
+
+  /** Plano confirmado. Se fechou a rodada, as peças lutam na tela antes de seguir. */
+  async mostrarClash(lance) {
+    if (!lance.rodada) { tocar("carta"); this.depoisDoLance(); return; }
+    const token = ++this.tokenClash;
+    this.animandoClash = true;
+    this.tabuleiro.bloquear(true);
+    this.atualizarTudo();
+    const v = this.motor.visao();
+    try {
+      await animarRodada(this.tabuleiro, v.extras.anterior, () => token !== this.tokenClash);
+    } catch (err) { console.error(err); }
+    if (token !== this.tokenClash) return;
+    this.animandoClash = false;
+    if (!this.pausado) this.tabuleiro.bloquear(false);
+    this.tabuleiro.render(this.motor.visao().pecas);
+    this.depoisDoLance();
+  }
+
+  pararClash() {
+    this.tokenClash = (this.tokenClash || 0) + 1;
+    this.animandoClash = false;
+  }
+
+  atualizarClashing(v) {
+    if (!this.motor.regras.clashing) return;
+    if (!this.animandoClash) this.tabuleiro.clash.muralhas(v.extras.muralhas);
+    const cor = this.corHumano || v.vezDe;
+    const pode = !v.resultado && v.vezDe === cor && !this.vezDoBot() && !this.pausado && !this.animandoClash;
+    const aviso = this.animandoClash ? "⚔ As peças estão lutando…" : v.resultado ? "Partida encerrada" : this.vezDoBot() ? "O rival está escolhendo as cartas…" : this.pausado ? "Pausado" : "";
+    this.mao.atualizar(v.extras, cor, pode, v.pecas, aviso);
   }
 
   /** Super Aleatório: vira a carta na tela e só então aplica o efeito no tabuleiro. */
@@ -243,11 +291,12 @@ export class PartidaLocal {
     this.olhando = "ninguem";
     this.aplicarNevoa();
     this.painel.atualizarHistorico(historicoNevoa(this.motor.visao().historico, this.olhando));
-    this.cortina = mostrarCortina(this.tabuleiro.el, cor);
+    this.cortina = mostrarCortina(this.tabuleiro.el, cor, this.motor.regras.clashing ? "🃏" : undefined);
     tocar("pop");
     await this.cortina.promessa;
     if (token !== this.tokenCortina) return;
     this.cortina = null;
+    this.mao.ocultar(false);
     this.olhando = cor;
     this.girarPara(cor);
     this.aplicarNevoa();
@@ -259,6 +308,7 @@ export class PartidaLocal {
     this.tokenCortina = (this.tokenCortina || 0) + 1;
     this.cortina?.fechar();
     this.cortina = null;
+    this.mao?.ocultar(false);
   }
 
   /** Cancela uma carta na tela (desfazer, nova partida, sair). */
@@ -393,7 +443,7 @@ export class PartidaLocal {
       return;
     }
     // Mostra qual peça o bot "pegou" antes de mover.
-    this.tabuleiro.anunciar(jogada.de);
+    if (jogada.de) this.tabuleiro.anunciar(jogada.de);
     await new Promise((r) => setTimeout(r, 220));
     if (token !== this.tokenBot) return;
     this.jogar(jogada);
@@ -404,6 +454,7 @@ export class PartidaLocal {
     const v = this.motor.visao();
     this.aplicarNevoa();
     this.atualizarBombing(v);
+    this.atualizarClashing(v);
     this.tabuleiro.definirUltimoLance(v.ultimoLance);
     this.tabuleiro.definirXeque(v.xeque);
     this.painel.atualizarHistorico(historicoNevoa(v.historico, this.ladoNevoa()));
@@ -412,7 +463,7 @@ export class PartidaLocal {
     this.tela.querySelector("#btn-desfazer").disabled = this.motor.lances.length === 0 || Boolean(v.pendencia);
     this.painel.atualizarRPG(v.extras);
     atualizarHudCaos(v.extras);
-    if (v.resultado && !this.batalha.aberta) this.mostrarFim(v);
+    if (v.resultado && !this.batalha.aberta && !this.animandoClash) this.mostrarFim(v);
     else this.atualizarStatus();
   }
 
@@ -436,7 +487,7 @@ export class PartidaLocal {
 
   atualizarStatus() {
     const v = this.motor.visao();
-    if (v.resultado) return;
+    if (v.resultado && !this.animandoClash) return;
     const p = v.pendencia;
     if (p?.tipo === "confronto") {
       const quem = this.bot ? (p.cor === this.bot.cor ? "🤖 O bot decide se confronta…" : "⚔ Investida! Confrontar?") : `⚔ Investida! ${NOME_COR[p.cor]} decidem…`;
@@ -445,6 +496,13 @@ export class PartidaLocal {
     }
     if (p?.tipo === "batalha") { this.painel.definirStatus("⚔ Batalha em andamento!", "xeque"); return; }
     if (p?.tipo === "duelo") { this.painel.definirStatus("🔫 Tiroteio em andamento!", "xeque"); return; }
+    if (this.motor.regras.clashing) {
+      if (this.animandoClash) this.painel.definirStatus("⚔ Batalha! As peças agem sozinhas", "xeque");
+      else if (this.vezDoBot()) this.painel.definirStatus("🤖 Bot escolhendo as cartas…", "bot");
+      else if (this.bot) this.painel.definirStatus("Escolha suas cartas e toque em Pronto", v.vezDe);
+      else this.painel.definirStatus(`${NOME_COR[v.vezDe]} escolhem as cartas`, v.vezDe);
+      return;
+    }
     if (this.vezDoBot()) this.painel.definirStatus(v.xeque ? "Xeque no bot! 🤖 pensando…" : "🤖 Bot pensando…", v.xeque ? "xeque" : "bot");
     else if (v.xeque) this.painel.definirStatus(this.bot ? "Xeque! Defenda seu rei!" : `Xeque! ${NOME_COR[v.vezDe]} precisam se defender`, "xeque");
     else if (this.bot) this.painel.definirStatus("Sua vez!", v.vezDe);
@@ -471,6 +529,7 @@ export class PartidaLocal {
     this.painel.definirPensando(null);
     this.tabuleiro.bloquear(true);
     this.painel.atualizarRelogios(this.motor.relogio);
+    this.atualizarClashing(this.motor.visao());
     const livre = this.config.tempo === "livre";
     this.menu.definirSub(livre ? "Respire fundo… 😌" : "⏱ O relógio está parado");
   }
@@ -480,7 +539,8 @@ export class PartidaLocal {
     this.pausado = false;
     if (this.motor.resultado) return;
     this.motor.retomarRelogio();
-    this.tabuleiro.bloquear(false);
+    if (!this.animandoClash) this.tabuleiro.bloquear(false);
+    this.atualizarClashing(this.motor.visao());
     this.atualizarStatus();
     this.agendarBot();
     this.tratarPendencia();
@@ -497,6 +557,7 @@ export class PartidaLocal {
     const n = this.motor.lances.length;
     if (!n || this.motor.pendencia || this.batalha.aberta || this.tiroteio) return;
     this.tokenBot++; // cancela um bot que esteja pensando
+    this.pararClash();
     this.painel.definirPensando(null);
     // Se é a vez do humano, o bot já respondeu: volta 2 lances (o dele e o seu).
     let qtd = this.motor.vezDe === this.corHumano && !this.motor.resultado ? 2 : 1;
@@ -632,7 +693,7 @@ export class PartidaLocal {
       this.girarPara(this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas");
     });
     on("#btn-desfazer", () => this.desfazer());
-    on("#btn-regras", () => (this.motor.regras.bombing ? abrirRegrasBombing() : this.motor.regras.gigante ? abrirRegrasGigante() : this.motor.regras.nevoa ? abrirRegrasNevoa() : this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.motor.regras.clashing ? abrirRegrasClashing() : this.motor.regras.bombing ? abrirRegrasBombing() : this.motor.regras.gigante ? abrirRegrasGigante() : this.motor.regras.nevoa ? abrirRegrasNevoa() : this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-nova", async () => {
       if (!this.motor.resultado && this.motor.lances.length) {
         const ok = await abrirModal({
@@ -660,6 +721,8 @@ export class PartidaLocal {
     this.tiroteio?.destruir();
     this.tiroteio = null;
     this.barra.mostrar(false);
+    this.pararClash();
+    this.mao.mostrar(false);
     pararMusicaTabuleiro();
   }
 

@@ -211,6 +211,9 @@ export function textoResultado(res) {
     explodido: "— o rei foi pelos ares 💥",
     esmagado: "— o rei foi esmagado pela muralha",
     explosaoDupla: "— os dois reis explodiram juntos",
+    reiDerrubado: "— o rei levou 3 golpes ⚔",
+    clashDuplo: "— os dois reis caíram na mesma rodada",
+    limiteRodadas: "— fim das rodadas: vence quem tem mais vida",
     cancelada: "— o host encerrou a sala",
   }[res.tipo] || "";
   return `${v} ${motivo}`.trim();
@@ -232,5 +235,8 @@ export const TITULO_RESULTADO = {
   explodido: "BOOM! 💥",
   esmagado: "Esmagado!",
   explosaoDupla: "Explosão dupla!",
+  reiDerrubado: "Rei derrubado!",
+  clashDuplo: "Queda dupla!",
+  limiteRodadas: "Fim das rodadas",
   cancelada: "Partida cancelada",
 };
