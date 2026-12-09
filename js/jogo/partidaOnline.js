@@ -428,7 +428,10 @@ export class PartidaOnline {
     const p = this.partida;
     const minha = this.cliente.minhaCor;
     this.mao.mostrar(Boolean(minha), this.tabuleiro); // quem assiste não vê a mão de ninguém
-    if (!this.animandoClash) this.tabuleiro.clash.muralhas(extras.muralhas);
+    if (!this.animandoClash) {
+      this.tabuleiro.clash.muralhas(extras.muralhas);
+      this.tabuleiro.clash.ordem(p && !p.resultado ? extras.ordem : null); // quem age primeiro na próxima batalha
+    }
     if (!minha) return;
     const aviso = this.animandoClash ? "⚔ As peças estão lutando…" : !p ? "A partida ainda não começou"
       : p.resultado ? "Partida encerrada" : this.pendente ? "Plano enviado!"

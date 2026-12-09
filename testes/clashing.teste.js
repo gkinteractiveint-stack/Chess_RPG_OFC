@@ -195,6 +195,37 @@ console.log("✔ feitiços: Raio, Escudo (segura raio e captura), Cura (máx. 3)
 }
 console.log("✔ peças: golpe no Rei primeiro, defendem o próprio Rei");
 
+/* ---------------------------------------------------------- ordem de ação */
+{
+  const e = estadoDeTeste({ pecas: { e1: "wk", e8: "bk", a2: "wp", d3: "wq", h7: "bp", c6: "bn" } });
+  // brancas começam na rodada ímpar; de cada lado, quem está mais perto do Rei inimigo; a Dama age 2×
+  assert.deepEqual(C.extras(e).ordem, [
+    { casa: "d3", cor: "brancas", n: [1, 5] },
+    { casa: "c6", cor: "pretas", n: [2] },
+    { casa: "a2", cor: "brancas", n: [3] },
+    { casa: "h7", cor: "pretas", n: [4] },
+  ]);
+  const f = rodada(e).estado;
+  const ps = C.extras(f).anterior.passos;
+  assert.equal(ps[0].tipo, "ordem");
+  assert.deepEqual(ps[0].fila.map((o) => o.n), [[1, 5], [2], [3], [4]]);
+  // a cada passo some o número de quem acabou de agir
+  assert.ok(!ps[1].fila.some((o) => o.n.includes(1)));
+  assert.deepEqual(ps.at(-1).fila, []);
+  // na rodada par as pretas começam
+  const par = estadoDeTeste({ pecas: { e1: "wk", e8: "bk", a2: "wp", h7: "bp" }, r: 2 });
+  assert.equal(C.extras(par).ordem[0].cor, "pretas");
+  // os passos guardam o tipo certo (não o tipo da peça)
+  const g = rodada(estadoDeTeste({ pecas: { a1: "wk", h8: "bk", h4: "wr", c3: "bp", b2: "wp" } })).estado;
+  const tiposPasso = C.extras(g).anterior.passos.map((p) => p.tipo);
+  assert.ok(tiposPasso.includes("golpe"), JSON.stringify(tiposPasso));
+  assert.ok(tiposPasso.includes("captura"), JSON.stringify(tiposPasso));
+  assert.ok(C.historico(g).at(-1).includes("👑"), "o golpe aparece no histórico");
+  // fora da partida local (dois no mesmo aparelho)
+  assert.deepEqual(C.info.modos, ["bot", "online"]);
+}
+console.log("✔ ordem de ação: números alternando os lados, a Dama com 2, contagem passo a passo");
+
 /* ---------------------------------------------------------- fim */
 {
   const e = estadoDeTeste({ pecas: { a1: "wk", h8: "bk", h4: "wr" }, hp: { b: 1 } });

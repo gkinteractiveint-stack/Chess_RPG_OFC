@@ -233,7 +233,7 @@ function agir(s, i, passos) {
   if (opcoes.some((d) => d.para === reiO)) {
     s.hp[o] = Math.max(0, s.hp[o] - 1);
     s.tab[i] = null;
-    foto(s, passos, "golpe", { de: i, para: reiO, cor: v, tipo: p.t });
+    foto(s, passos, "golpe", { de: i, para: reiO, cor: v, peca: p.t });
     return;
   }
   // 2) Capturas: primeiro quem ameaça o meu Rei, depois uma troca que valha a pena.
@@ -290,7 +290,7 @@ function capturar(s, i, j, passos) {
     return;
   }
   s.tab[j] = p; s.tab[i] = null;
-  foto(s, passos, "captura", { de: i, para: j, cor: p.c, tipo: q.t });
+  foto(s, passos, "captura", { de: i, para: j, cor: p.c, peca: q.t });
   promover(s, j, passos, j);
 }
 
@@ -304,7 +304,8 @@ function foto(s, passos, tipo, extra = {}) {
     const q = s.tab[k];
     if (q) pc.push([k, q.c + q.t, q.e ? 1 : 0]);
   }
-  passos.push({ tipo, ...extra, pc, hp: [s.hp.w, s.hp.b], mu: s.mu.map((m) => m.i) });
+  const fila = s._fila ? filaRestante(s, s._fila, s._k) : undefined;
+  passos.push({ tipo, ...extra, pc, hp: [s.hp.w, s.hp.b], mu: s.mu.map((m) => m.i), ...(fila ? { fila } : {}) });
 }
 
 /** Custo e validação de um plano (cartas da mão de v). Devolve { lista } ou { erro }. */
@@ -398,7 +399,7 @@ function resolver(s, completo = true) {
       const q = s.tab[c.alvo];
       if (!q || q.c === v || q.t === "k") continue;
       if (q.e) { q.e = 0; foto(s, passos, "raioEscudo", { para: c.alvo, cor: v, carta: "raio" }); }
-      else { s.tab[c.alvo] = null; foto(s, passos, "raio", { para: c.alvo, cor: v, carta: "raio", tipo: q.t }); }
+      else { s.tab[c.alvo] = null; foto(s, passos, "raio", { para: c.alvo, cor: v, carta: "raio", peca: q.t }); }
     }
   }
   // 3) Combate.
@@ -427,7 +428,12 @@ function resolver(s, completo = true) {
   if (passos) s.ult = { r, passos };
 }
 
-function combate(s, passos) {
+/**
+ * Ordem do combate: os dois lados alternam (quem começa troca a cada rodada);
+ * dentro de cada lado, age primeiro quem está mais perto do Rei inimigo.
+ * A Dama (Fúria) entra de novo no fim da fila do lado dela. → [ids]
+ */
+function filaCombate(s) {
   const filas = { w: [], b: [] };
   for (const v of ["w", "b"]) {
     const rei = posRei(s, outro(v));
@@ -435,17 +441,40 @@ function combate(s, passos) {
     s.tab.forEach((q, k) => { if (q && q.c === v && q.t !== "k" && !q.nova) minhas.push({ id: q.id, k, q }); });
     minhas.sort((a, b) => cheb(a.k, rei) - cheb(b.k, rei) || a.k - b.k);
     filas[v] = minhas.map((m) => m.id);
-    for (const m of minhas) if (m.q.t === "q") filas[v].push(m.id); // Fúria: a Dama age de novo
+    for (const m of minhas) if (m.q.t === "q") filas[v].push(m.id);
   }
   const primeiro = s.r % 2 === 1 ? "w" : "b";
   const a = filas[primeiro], b = filas[outro(primeiro)];
+  const fila = [];
   for (let k = 0; k < Math.max(a.length, b.length); k++) {
-    for (const id of [a[k], b[k]]) {
-      if (id === undefined) continue;
-      const i = s.tab.findIndex((q) => q && q.id === id);
-      if (i >= 0) agir(s, i, passos);
-    }
+    if (a[k] !== undefined) fila.push(a[k]);
+    if (b[k] !== undefined) fila.push(b[k]);
   }
+  return fila;
+}
+
+/** O que ainda falta agir: [[casa, número na fila]] (números a partir de 1). */
+function filaRestante(s, fila, desde) {
+  const out = [];
+  for (let k = desde; k < fila.length; k++) {
+    const i = s.tab.findIndex((q) => q && q.id === fila[k]);
+    if (i >= 0) out.push([i, k + 1]);
+  }
+  return out;
+}
+
+function combate(s, passos) {
+  const fila = filaCombate(s);
+  s._fila = fila;
+  s._k = 0;
+  if (fila.length) foto(s, passos, "ordem");
+  for (let k = 0; k < fila.length; k++) {
+    s._k = k + 1;
+    const i = s.tab.findIndex((q) => q && q.id === fila[k]);
+    if (i >= 0) agir(s, i, passos);
+  }
+  delete s._fila;
+  delete s._k;
 }
 
 /* ------------------------------------------------------------ bot */
@@ -546,8 +575,21 @@ function expandirPecas(pc, hp) {
   return m;
 }
 
+/** [[i, n]] → [{ casa, cor, n: [números] }] (a Dama aparece com 2 números). */
+function agruparFila(fila, pc) {
+  const cor = {};
+  for (const x of pc) if (x) cor[x[0]] = COR[x[1][0]];
+  const m = new Map();
+  for (const [i, n] of fila) {
+    if (!m.has(i)) m.set(i, { casa: nomeCasa(i), cor: cor[i] || null, n: [] });
+    m.get(i).n.push(n);
+  }
+  return [...m.values()];
+}
+
 export const Clashing = {
-  info: { id: "clashing", nome: "Clashing", colunas: N, linhas: N },
+  // Fica fora da partida local (dois no mesmo aparelho): só contra o bot e online.
+  info: { id: "clashing", nome: "Clashing", colunas: N, linhas: N, modos: ["bot", "online"] },
   clashing: true,
 
   estadoInicial() { return estadoNovo((Math.random() * 2 ** 32) >>> 0); },
@@ -601,11 +643,11 @@ export const Clashing = {
       de: p.de !== undefined && p.de >= 0 ? nomeCasa(p.de) : null,
       para: p.para !== undefined && p.para >= 0 ? nomeCasa(p.para) : null,
       carta: p.carta || null,
-      alvoTipo: p.tipo === "golpe" ? null : p.tipo === "captura" || p.tipo === "raio" ? p.tipo : null,
       pecas: expandirPecas(p.pc, p.hp),
       escudos: p.pc.filter((x) => x[2]).map((x) => nomeCasa(x[0])),
       muralhas: p.mu.map(nomeCasa),
       vida: { brancas: p.hp[0], pretas: p.hp[1] },
+      fila: p.fila ? agruparFila(p.fila, p.pc) : null,
     })) : [];
     return {
       clashing: true,
@@ -620,6 +662,8 @@ export const Clashing = {
       muralhas: s.mu.map((m) => ({ casa: nomeCasa(m.i), resta: m.ate - s.r + 1 })),
       escudos,
       livres,
+      // ordem prevista da próxima batalha (as peças invocadas agora entram na fila na hora)
+      ordem: agruparFila(filaRestante(s, filaCombate(s), 0), s.tab.map((q, k) => q && [k, q.c + q.t])),
       anterior: s.ult ? { rodada: s.ult.r, passos } : null,
     };
   },

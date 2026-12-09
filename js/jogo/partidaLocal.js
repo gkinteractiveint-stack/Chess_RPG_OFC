@@ -246,7 +246,10 @@ export class PartidaLocal {
 
   atualizarClashing(v) {
     if (!this.motor.regras.clashing) return;
-    if (!this.animandoClash) this.tabuleiro.clash.muralhas(v.extras.muralhas);
+    if (!this.animandoClash) {
+      this.tabuleiro.clash.muralhas(v.extras.muralhas);
+      this.tabuleiro.clash.ordem(v.resultado ? null : v.extras.ordem); // quem age primeiro na próxima batalha
+    }
     const cor = this.corHumano || v.vezDe;
     const pode = !v.resultado && v.vezDe === cor && !this.vezDoBot() && !this.pausado && !this.animandoClash;
     const aviso = this.animandoClash ? "⚔ As peças estão lutando…" : v.resultado ? "Partida encerrada" : this.vezDoBot() ? "O rival está escolhendo as cartas…" : this.pausado ? "Pausado" : "";

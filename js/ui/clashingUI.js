@@ -42,6 +42,21 @@ export class CenarioClashing {
     this.cam = camada;
     this.muros = new Map();   // casa → elemento
     this.extras = [];         // marcas/fantasmas
+    this.selos = [];          // números da ordem de ação
+  }
+
+  /** Números da ordem de ação em cima das peças: [{ casa, cor, n: [..] }] (null = apaga). */
+  ordem(lista) {
+    for (const el of this.selos) el.remove();
+    this.selos = [];
+    for (const o of lista || []) {
+      const el = document.createElement("div");
+      el.className = `cl cl-ordem ${o.cor || ""}${o.proximo || (o.proximo === undefined && o.n[0] === 1) ? " proxima" : ""}`;
+      el.innerHTML = `<b title="Ordem de ação">${o.n.join("·")}</b>`;
+      this.posicionar(el, o.casa);
+      this.tab.camEfeitos.appendChild(el); // por cima das peças
+      this.selos.push(el);
+    }
   }
 
   posicionar(el, casa) {
@@ -56,6 +71,7 @@ export class CenarioClashing {
   }
 
   limpar() {
+    this.ordem(null);
     this.cam.innerHTML = "";
     this.muros.clear();
     this.tab.el.classList.remove("clash-ativo");
@@ -80,7 +96,7 @@ export class CenarioClashing {
         this.cam.prepend(el);
         this.muros.set(casa, el);
       }
-      if (resta !== null) el.innerHTML = `<b>${resta}</b>`;
+      if (resta !== null) el.innerHTML = `<b title="Rodadas até a muralha cair">⏳${resta}</b>`;
     }
   }
 
@@ -139,18 +155,20 @@ export class CenarioClashing {
 export async function animarRodada(tab, anterior, cancelado = () => false) {
   const cen = tab.clash;
   cen.marcar();
+  cen.ordem(null);
   cen.faixa(`⚔ Rodada ${anterior.rodada}`);
   tocar("investida");
   await espera(650);
-  let combateAnunciado = false;
   for (const p of anterior.passos) {
     if (cancelado()) return;
-    const combate = !["invocar", "muralha", "escudo", "cura", "raio", "raioEscudo"].includes(p.tipo);
-    if (combate && !combateAnunciado) {
-      combateAnunciado = true;
-      await espera(200);
-    }
     let ms = PASSO_MS;
+    if (p.tipo === "ordem") {
+      // Começa a luta: os números mostram quem age e em que ordem.
+      cen.ordem(p.fila);
+      await espera(900);
+      continue;
+    }
+    if (p.fila) cen.ordem(p.fila.length ? marcarProxima(p.fila) : null);
     if (p.tipo === "golpe") {
       const el = tab.els[p.de];
       if (el) {
@@ -207,7 +225,14 @@ export async function animarRodada(tab, anterior, cancelado = () => false) {
     cen.muralhas(p.muralhas);
     await espera(ms);
   }
+  cen.ordem(null);
   await espera(250);
+}
+
+/** Destaca quem age a seguir (o menor número que falta). */
+function marcarProxima(fila) {
+  const min = Math.min(...fila.flatMap((o) => o.n));
+  return fila.map((o) => ({ ...o, n: [...o.n], proximo: o.n.includes(min) }));
 }
 
 /* ===================================================================== mão de cartas */
@@ -419,6 +444,7 @@ export function abrirRegrasClashing() {
         <li>As cartas custam <b>energia ⚡</b>: você ganha +2 por rodada (máx. 10) e o que sobrar fica guardado.</li>
         <li>Depois, <b>as peças lutam sozinhas</b>: cada uma age uma vez, andando como no xadrez. Elas golpeiam o Rei inimigo, defendem o seu e capturam quando vale a pena.</li>
         <li>Peças invocadas só começam a agir na <b>rodada seguinte</b> (menos o Cavalo).</li>
+        <li>Os <b>números nas peças</b> mostram a ordem de ação: os lados se revezam (quem começa troca a cada rodada) e, de cada lado, age primeiro quem está mais perto do Rei inimigo. A Dama tem dois números.</li>
         <li>A peça que acerta o Rei <b>tira 1 de vida e some</b>. Rei sem vida perde; os dois juntos, empate.</li>
         <li>No fim de cada rodada, cada um compra 1 carta (mão de até 6).</li>
       </ul>
