@@ -11,8 +11,11 @@ import { explosao } from "./efeitos.js";
 import { tocar } from "./som.js";
 import { abrirModal } from "./modal.js";
 
-const ICONE = { fogo: "🔥", bomba: "💣", chute: "👟", luva: "🧤" };
 const NOME_ITEM = { fogo: "Fogo +1", bomba: "Bomba +1", chute: "Chute", luva: "Luva" };
+
+function iconeItem(tipo) {
+  return `<span class="bombing-icone bombing-icone-${tipo}" aria-hidden="true"></span>`;
+}
 
 const SVG_BOMBA = `<svg class="bomba-svg" viewBox="0 0 64 64" aria-hidden="true">
   <path d="M38 17q5-11 15-9" stroke="#d9b679" stroke-width="3" fill="none" stroke-linecap="round"/>
@@ -73,7 +76,12 @@ export class CenarioBombing {
     for (const c of x.pilares) querer.set(`p:${c}`, { casa: c, classe: "bl bl-pilar" });
     for (const c of x.caixas) querer.set(`c:${c}`, { casa: c, classe: "bl bl-caixa" });
     for (const it of x.itens) {
-      querer.set(`i:${it.casa}:${it.tipo}`, { casa: it.casa, classe: `bl bl-item item-${it.tipo}`, html: `<span title="${NOME_ITEM[it.tipo]}">${ICONE[it.tipo]}</span>` });
+      const nome = NOME_ITEM[it.tipo];
+      querer.set(`i:${it.casa}:${it.tipo}`, {
+        casa: it.casa,
+        classe: `bl bl-item item-${it.tipo}`,
+        html: `<span class="bl-item-arte" role="img" aria-label="${nome}" title="${nome}">${iconeItem(it.tipo)}</span>`,
+      });
     }
     for (const b of x.bombas) {
       querer.set(`b:${b.id}`, { casa: b.casa, classe: `bl bl-bomba ${b.cor}${b.t <= 1 ? " quase" : ""}`, html: `${SVG_BOMBA}<b class="pavio">${b.t}</b>`, bomba: true });
@@ -187,7 +195,7 @@ export class BarraBomba {
     el.className = "barra-bombing";
     el.hidden = true;
     el.innerHTML = `
-      <button type="button" class="bb-bomba" aria-pressed="false"><span class="bb-icone">💣</span><span class="bb-texto">Soltar bomba</span></button>
+      <button type="button" class="bb-bomba" aria-pressed="false">${iconeItem("bomba")}<span class="bb-texto">Soltar bomba</span></button>
       <div class="bb-poderes" aria-label="Seus poderes"></div>`;
     tela.querySelector(".moldura-tabuleiro").after(el);
     this.el = el;
@@ -227,10 +235,10 @@ export class BarraBomba {
     this.botao.disabled = !pode;
     if (!pode && this.ligada) this.definir(false);
     this.poderes.innerHTML = `
-      <span title="Alcance do fogo">🔥 ${p.fogo}</span>
-      <span title="Bombas ao mesmo tempo">💣 ${p.bombas - p.ativas}/${p.bombas}</span>
-      <span class="${p.chute ? "tem" : "falta"}" title="Chute: ande para cima de uma bomba para empurrá-la">👟</span>
-      <span class="${p.luva ? "tem" : "falta"}" title="Luva: arremesse uma bomba 3 casas">🧤</span>
+      <span class="bb-poder" title="Alcance do fogo">${iconeItem("fogo")} ${p.fogo}</span>
+      <span class="bb-poder" title="Bombas ao mesmo tempo">${iconeItem("bomba")} ${p.bombas - p.ativas}/${p.bombas}</span>
+      <span class="bb-poder ${p.chute ? "tem" : "falta"}" role="img" aria-label="Chute ${p.chute ? "disponível" : "indisponível"}" title="Chute: ande para cima de uma bomba para empurrá-la">${iconeItem("chute")}</span>
+      <span class="bb-poder ${p.luva ? "tem" : "falta"}" role="img" aria-label="Luva ${p.luva ? "disponível" : "indisponível"}" title="Luva: arremesse uma bomba 3 casas">${iconeItem("luva")}</span>
       ${extras.morte.em !== null && extras.morte.em <= 12 ? `<span class="bb-morte" title="Morte súbita">⬛ ${extras.morte.em === 0 ? "agora" : `em ${extras.morte.em}`}</span>` : ""}`;
   }
 }
@@ -256,10 +264,10 @@ export function abrirRegrasBombing() {
       </ul>
       <p class="rotulo">Power-ups (escondidos nas caixas)</p>
       <ul class="bombing-itens">
-        <li><span>🔥</span><div><b>Fogo +1</b><small>A explosão vai 1 casa mais longe (até 6).</small></div></li>
-        <li><span>💣</span><div><b>Bomba +1</b><small>Mais uma bomba ao mesmo tempo (até 4).</small></div></li>
-        <li><span>👟</span><div><b>Chute</b><small>Ande em linha reta para cima de uma bomba: ela desliza até bater em algo.</small></div></li>
-        <li><span>🧤</span><div><b>Luva</b><small>Arremesse uma bomba (a sua casa ou colada em você) 3 casas para a frente, por cima de tudo. Vale com a bomba do inimigo!</small></div></li>
+        <li>${iconeItem("fogo")}<div><b>Fogo +1</b><small>A explosão vai 1 casa mais longe (até 6).</small></div></li>
+        <li>${iconeItem("bomba")}<div><b>Bomba +1</b><small>Mais uma bomba ao mesmo tempo (até 4).</small></div></li>
+        <li>${iconeItem("chute")}<div><b>Chute</b><small>Ande em linha reta para cima de uma bomba: ela desliza até bater em algo.</small></div></li>
+        <li>${iconeItem("luva")}<div><b>Luva</b><small>Arremesse uma bomba (a sua casa ou colada em você) 3 casas para a frente, por cima de tudo. Vale com a bomba do inimigo!</small></div></li>
       </ul>
     </div>`,
     botoes: [{ texto: "Bora explodir!", valor: true, classe: "primario" }],

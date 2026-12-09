@@ -2378,21 +2378,28 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
   30% { transform: scale(1.12) rotate(-6deg); filter: brightness(1.8); }
   to { transform: scale(.2) rotate(25deg); opacity: 0; }
 }
+/* Power-ups: atlas 2×2 na ordem fogo, bomba, chute e luva. */
+.bombing-icone {
+  display: inline-block; flex: none; width: 1.6em; height: 1.6em;
+  background: url("../assets/bombing/power-ups.webp") var(--icone-x, 0%) var(--icone-y, 0%) / 200% 200% no-repeat;
+}
+.bombing-icone-bomba, .bombing-icone-luva { --icone-x: 100%; }
+.bombing-icone-chute, .bombing-icone-luva { --icone-y: 100%; }
+
 /* Power-up no chão */
 .bl-item { display: grid; place-items: center; }
-.bl-item span {
-  width: 70%; height: 70%; display: grid; place-items: center; border-radius: 50%;
-  font-size: 40cqmin; line-height: 1;
-  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.55), rgba(255,255,255,.08) 60%);
-  box-shadow: 0 0 0 2cqmin rgba(255,255,255,.6), 0 0 14cqmin var(--brilho, #ffd166);
+.bl-item-arte {
+  width: 88%; height: 88%; display: grid; place-items: center;
+  filter: drop-shadow(0 0 5cqmin var(--brilho));
   animation: item-flutua 1.6s ease-in-out infinite;
 }
+.bl-item-arte .bombing-icone { width: 100%; height: 100%; }
 .item-fogo { --brilho: #ff7b2e; } .item-bomba { --brilho: #9aa6ff; }
 .item-chute { --brilho: #2ee6a0; } .item-luva { --brilho: #ff6bd5; }
 @keyframes item-flutua { 50% { transform: translateY(-6%) scale(1.06); } }
-.bl-item.surgindo span { animation: item-surge .5s var(--mola); }
+.bl-item.surgindo .bl-item-arte { animation: item-surge .5s var(--mola); }
 @keyframes item-surge { from { transform: scale(0) rotate(-90deg); } }
-.bl-item.coletado span { animation: item-pega .45s ease-out forwards; }
+.bl-item.coletado .bl-item-arte { animation: item-pega .45s ease-out forwards; }
 @keyframes item-pega { to { transform: translateY(-60%) scale(1.6); opacity: 0; } }
 /* Bomba */
 .bl-bomba { display: grid; place-items: center; transition: transform .38s cubic-bezier(.3,.9,.35,1.12); }
@@ -2461,11 +2468,11 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .bb-bomba.ligada { background: linear-gradient(180deg, #ff9a4d, #e8590c); color: #fff; box-shadow: 0 0 18px rgba(255,123,46,.6); animation: bb-pulsa .8s ease-in-out infinite alternate; }
 @keyframes bb-pulsa { to { transform: scale(1.04); } }
 .bb-bomba:disabled { opacity: .4; cursor: not-allowed; }
-.bb-icone { font-size: 1.2em; line-height: 1; }
-.bb-poderes { display: flex; gap: 10px; font-weight: 800; font-size: 14px; color: var(--texto); }
+.bb-poderes { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 14px; color: var(--texto); }
+.bb-poder { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .bb-poderes .falta { opacity: .25; filter: grayscale(1); }
 .bb-morte { color: #ff6b6b; }
 .bombing-itens { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .bombing-itens li { display: flex; gap: 10px; align-items: center; }
-.bombing-itens li > span { font-size: 26px; width: 40px; text-align: center; }
+.bombing-itens .bombing-icone { width: 40px; height: 40px; }
 .bombing-itens small { display: block; color: var(--texto-2); }
