@@ -7,6 +7,7 @@ import { Classico } from "./classico.js";
 import { RPG } from "./rpg.js";
 import { TPS } from "./tps.js";
 import { Aleatorio } from "./aleatorio.js";
+import { Nevoa } from "./nevoa.js";
 
 const VARIANTES = new Map();
 
@@ -30,3 +31,4 @@ registrarVariante(RPG);      // padrão: xadrez com batalhas por turno
 registrarVariante(Classico);
 registrarVariante(TPS);      // xadrez com tiroteio 3D nas capturas (contra o bot e online)
 registrarVariante(Aleatorio); // clássico + cartas de casualidade que mudam as regras
+registrarVariante(Nevoa);     // só vê o que as suas peças alcançam; vence quem capturar o rei

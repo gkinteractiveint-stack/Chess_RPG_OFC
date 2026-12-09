@@ -48,6 +48,9 @@ export class Tabuleiro {
     this.ultimo = null;
     this.drag = null;
     this.promovendo = false;
+    this.nevoa = null;       // Névoa: { cor, visao(mapa, cor) } — só a cor enxerga o que as peças alcançam
+    this.visiveis = null;    // Set de casas visíveis (null = tudo)
+    this.mapaCompleto = {};
     this.montar();
   }
 
@@ -96,6 +99,7 @@ export class Tabuleiro {
         const { col, lin } = this.partes(casa);
         d.className = `casa ${(col + lin) % 2 === 0 ? "escura" : "clara"}`;
         d.dataset.casa = casa;
+        if (this.visiveis && !this.visiveis.has(casa)) d.classList.add("nevoa");
         if (y === this.linhas - 1) d.insertAdjacentHTML("beforeend", `<span class="coord coord-col">${LETRAS[col]}</span>`);
         if (x === 0) d.insertAdjacentHTML("beforeend", `<span class="coord coord-lin">${lin + 1}</span>`);
         this.camCasas.appendChild(d);
@@ -217,6 +221,8 @@ export class Tabuleiro {
    */
   render(mapa, { lance = null, animar = true } = {}) {
     this.limparSelecao();
+    this.mapaCompleto = mapa;
+    mapa = this.aplicarNevoa(mapa);
     const sobrando = new Map(Object.entries(this.els));
     const novos = {};
     const faltando = [];
@@ -263,14 +269,60 @@ export class Tabuleiro {
       }
     }
 
-    // 4) O que sobrou foi capturado.
+    // 4) O que sobrou foi capturado — ou, na névoa, só sumiu de vista.
     for (const [casa, el] of sobrando) {
-      if (animar) this.capturarEl(el, casa); else el.remove();
+      if (!animar) el.remove();
+      else if (this.foiCapturada(el, casa, lance)) this.capturarEl(el, casa);
+      else this.sumirNaNevoa(el);
     }
 
     this.els = novos;
     this.mapa = { ...mapa };
     this.atualizarVidas(mapa);
+  }
+
+  /* ------------------------------------------------------------ névoa */
+
+  /**
+   * Liga a névoa do ponto de vista de `cor` (null desliga e mostra tudo).
+   * `visao(mapa, cor)` devolve o Set de casas que essa cor enxerga.
+   */
+  definirNevoa(cor, visao) {
+    const novo = cor && visao ? { cor, visao } : null;
+    if ((novo?.cor || null) === (this.nevoa?.cor || null)) { this.nevoa = novo; return; }
+    this.nevoa = novo;
+    this.el.classList.toggle("com-nevoa", Boolean(novo));
+    this.render(this.mapaCompleto, { animar: false });
+    this.definirUltimoLance(this.ultimo);
+  }
+
+  /** Esconde as peças inimigas que estão na névoa e pinta as casas encobertas. */
+  aplicarNevoa(mapa) {
+    if (!this.nevoa) {
+      if (this.visiveis) { this.visiveis = null; for (const c of Object.values(this.casasEls)) c.classList.remove("nevoa"); }
+      return mapa;
+    }
+    const vis = this.nevoa.visao(mapa, this.nevoa.cor);
+    this.visiveis = vis;
+    for (const [casa, c] of Object.entries(this.casasEls)) c.classList.toggle("nevoa", !vis.has(casa));
+    const r = {};
+    for (const [casa, p] of Object.entries(mapa)) if (p.cor === this.nevoa.cor || vis.has(casa)) r[casa] = p;
+    return r;
+  }
+
+  /** Na névoa, uma peça inimiga que some pode só ter ido para onde você não vê. */
+  foiCapturada(el, casa, lance) {
+    if (!this.nevoa || el.dataset.cor === this.nevoa.cor) return true;
+    if (!lance?.captura) return false;
+    if (casa === lance.para) return true;
+    const { col: cDe, lin: lDe } = this.partes(lance.de), { col: cPara } = this.partes(lance.para);
+    const ep = this.partes(casa);
+    return ep.lin === lDe && ep.col === cPara && Math.abs(cDe - cPara) === 1; // en passant
+  }
+
+  sumirNaNevoa(el) {
+    el.classList.add("sumindo-nevoa");
+    setTimeout(() => el.remove(), 450);
   }
 
   /** Barrinhas de vida (modo RPG): só aparecem nas peças feridas. */
@@ -338,8 +390,9 @@ export class Tabuleiro {
     this.ultimo = lance;
     this.camCasas.querySelectorAll(".ultimo").forEach((c) => c.classList.remove("ultimo"));
     if (!lance) return;
-    this.casasEls[lance.de]?.classList.add("ultimo");
-    this.casasEls[lance.para]?.classList.add("ultimo");
+    for (const casa of [lance.de, lance.para]) {
+      if (!this.visiveis || this.visiveis.has(casa)) this.casasEls[casa]?.classList.add("ultimo");
+    }
   }
 
   /**

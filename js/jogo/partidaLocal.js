@@ -33,6 +33,7 @@ import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
 import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
+import { historicoNevoa, mostrarCortina, abrirRegrasNevoa } from "../ui/nevoaUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
@@ -90,6 +91,8 @@ export class PartidaLocal {
     this.tiroteio = null;
     this.motor = new MotorPartida({ regrasId: variante, tempo });
     this.pararCarta();
+    this.pararCortina();
+    this.olhando = "brancas"; // Névoa local: de quem é a vista agora
     const regras = this.motor.regras;
     if (regras.batalha || regras.duelo) precarregarMusica(Boolean(regras.duelo));
     tocarMusicaTabuleiro();
@@ -121,8 +124,9 @@ export class PartidaLocal {
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
     this.tela.querySelector("#btn-girar").hidden = Boolean(this.bot);
-    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas;
+    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas && !regras.nevoa;
 
+    this.aplicarNevoa();
     const v = this.motor.visao();
     this.tabuleiro.render(v.pecas, { animar: false });
     this.tabuleiro.animarEntrada();
@@ -182,6 +186,7 @@ export class PartidaLocal {
 
   depoisDoLance() {
     this.atualizarTudo();
+    if (this.motor.regras.nevoa && !this.bot && !this.motor.resultado) { this.passarAparelho(); return; }
     if (this.config.girarAuto && !this.motor.resultado) {
       setTimeout(() => this.girarPara(this.motor.vezDe), CONFIG.ANIMACAO_MS + 250);
     }
@@ -202,6 +207,46 @@ export class PartidaLocal {
     const v = this.motor.visao();
     this.tabuleiro.render(v.pecas); // efeito da carta instantânea: peças escorregam, somem, surgem
     this.depoisDoLance();
+  }
+
+  /* ---------------------------------------------------------- Névoa */
+
+  /** De que lado a névoa é vista agora (null = sem névoa, tudo à mostra). */
+  ladoNevoa() {
+    if (!this.motor.regras.nevoa || this.motor.resultado) return null;
+    return this.bot ? this.corHumano : this.olhando;
+  }
+
+  aplicarNevoa() {
+    this.tabuleiro.definirNevoa(this.ladoNevoa(), this.motor.regras.visao);
+  }
+
+  /** Névoa entre duas pessoas no mesmo aparelho: cobre o tabuleiro até o próximo jogador estar pronto. */
+  async passarAparelho() {
+    const token = ++this.tokenCortina;
+    this.tabuleiro.bloquear(true);
+    await espera(CONFIG.ANIMACAO_MS + 300);
+    if (token !== this.tokenCortina) return;
+    const cor = this.motor.vezDe;
+    this.olhando = "ninguem";
+    this.aplicarNevoa();
+    this.painel.atualizarHistorico(historicoNevoa(this.motor.visao().historico, this.olhando));
+    this.cortina = mostrarCortina(this.tabuleiro.el, cor);
+    tocar("pop");
+    await this.cortina.promessa;
+    if (token !== this.tokenCortina) return;
+    this.cortina = null;
+    this.olhando = cor;
+    this.girarPara(cor);
+    this.aplicarNevoa();
+    if (!this.pausado) this.tabuleiro.bloquear(false);
+    this.atualizarTudo();
+  }
+
+  pararCortina() {
+    this.tokenCortina = (this.tokenCortina || 0) + 1;
+    this.cortina?.fechar();
+    this.cortina = null;
   }
 
   /** Cancela uma carta na tela (desfazer, nova partida, sair). */
@@ -345,9 +390,10 @@ export class PartidaLocal {
   /** Reflete a visão do motor em todos os componentes. */
   atualizarTudo() {
     const v = this.motor.visao();
+    this.aplicarNevoa();
     this.tabuleiro.definirUltimoLance(v.ultimoLance);
     this.tabuleiro.definirXeque(v.xeque);
-    this.painel.atualizarHistorico(v.historico);
+    this.painel.atualizarHistorico(historicoNevoa(v.historico, this.ladoNevoa()));
     this.painel.atualizarCapturas(v.pecas, this.pecasIniciais);
     this.painel.atualizarRelogios(this.motor.relogio);
     this.tela.querySelector("#btn-desfazer").disabled = this.motor.lances.length === 0 || Boolean(v.pendencia);
@@ -555,7 +601,7 @@ export class PartidaLocal {
       this.girarPara(this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas");
     });
     on("#btn-desfazer", () => this.desfazer());
-    on("#btn-regras", () => (this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.motor.regras.nevoa ? abrirRegrasNevoa() : this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-nova", async () => {
       if (!this.motor.resultado && this.motor.lances.length) {
         const ok = await abrirModal({
@@ -577,6 +623,7 @@ export class PartidaLocal {
     clearInterval(this.relogioTimer);
     this.tokenBot++;
     this.pararCarta();
+    this.pararCortina();
     this.janelaConfronto?.abort();
     this.batalha.destruir();
     this.tiroteio?.destruir();

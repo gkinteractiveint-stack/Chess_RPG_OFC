@@ -34,6 +34,7 @@ import { MenuPausa } from "../ui/menuPausa.js";
 import { TelaBatalha } from "../ui/telaBatalha.js";
 import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js";
 import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
+import { historicoNevoa, abrirRegrasNevoa } from "../ui/nevoaUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import {
   registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
@@ -92,7 +93,7 @@ export class PartidaOnline {
     this.tiroteio = null;         // Chess TPS: tiroteio aberto agora
     this.dueloVisto = null;       // id do último duelo cuja tela já abriu
     this.lutando = Boolean(this.regras.batalha || this.regras.duelo); // variante com confronto
-    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas;
+    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas && !this.regras.nevoa;
     this.cartaVista = null;       // Super Aleatório: n da última carta já mostrada (null = ainda não desenhou)
     this.revelando = false;
     if (this.lutando) precarregarMusica(Boolean(this.regras.duelo));
@@ -222,6 +223,12 @@ export class PartidaOnline {
   }
 
   /** Torcer: só quem não está sentado, com partida rolando entre duas pessoas na mesa. */
+  /** Névoa: quem joga só vê o próprio lado; quem assiste (e o fim da partida) vê tudo. */
+  ladoNevoa() {
+    const p = this.partida;
+    return this.regras.nevoa && p && !p.resultado ? this.cliente.minhaCor || null : null;
+  }
+
   podeTorcer() {
     const e = this.estado, p = this.partida;
     return Boolean(e && p && !p.resultado && !this.cliente.minhaCor && e.mesa.brancas && e.mesa.pretas);
@@ -237,6 +244,7 @@ export class PartidaOnline {
     if (this.lutando && this.tratarRPG(est)) return; // a tela da batalha/tiroteio está no comando
     const extras = this.regras.extras?.(est) || null;
     const nCarta = extras?.carta?.n || 0;
+    this.tabuleiro.definirNevoa(this.ladoNevoa(), this.regras.visao);
     if (chave !== this.chaveExibida) {
       const pecas = this.regras.pecas(est);
       if (nLances === this.nExibido + 1) {
@@ -264,7 +272,7 @@ export class PartidaOnline {
     if (!this.revelando) this.cartaVista = nCarta; // entrou no meio / ressincronizou: não reprisa carta velha
     this.tabuleiro.definirUltimoLance(p?.lances?.[nLances - 1] || null);
     this.tabuleiro.definirXeque(this.regras.casaEmXeque(est));
-    this.painel.atualizarHistorico(this.regras.historico(est));
+    this.painel.atualizarHistorico(historicoNevoa(this.regras.historico(est), this.ladoNevoa()));
     this.painel.atualizarCapturas(this.regras.pecas(est), this.pecasIniciais);
     this.painel.atualizarRPG(extras);
     if (!this.revelando) atualizarHudCaos(extras);
@@ -760,7 +768,7 @@ export class PartidaOnline {
       if (ok) this.cliente.desistir();
     });
     on("#btn-revanche", () => { tocar("pop"); this.cliente.pedirRevanche(); });
-    on("#btn-regras", () => (this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.regras.nevoa ? abrirRegrasNevoa() : this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-levantar", () => { tocar("pop"); this.cliente.levantar(); });
     on("#btn-fila", () => {
       tocar("pop");
