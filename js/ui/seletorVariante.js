@@ -6,8 +6,10 @@
 import { CONFIG } from "../config.js";
 import { listarVariantes } from "../regras/index.js";
 
-const ORDEM = ["classico", "nevoa", "gigante", "aleatorio", "rpg", "tps"];
+const ORDEM = ["classico", "nevoa", "gigante", "aleatorio", "rpg", "tps", "bombing"];
 const CAPAS = new Set(ORDEM);
+/** Enquanto a imagem do cartão não existir em assets/cards/, mostra este ícone. */
+const ICONE = { bombing: "💣" };
 const posicao = (id) => (ORDEM.includes(id) ? ORDEM.indexOf(id) : ORDEM.length);
 
 export function seletorVariante(modo, selecionada = CONFIG.VARIANTE_PADRAO) {
@@ -19,8 +21,9 @@ export function seletorVariante(modo, selecionada = CONFIG.VARIANTE_PADRAO) {
   }
   const cartoes = variantes.map(({ id, nome }) => {
     const capa = CAPAS.has(id)
-      ? `<img src="assets/cards/modo-${id}.webp" width="800" height="400" alt="" draggable="false">`
-      : `<span class="variante-sem-capa">♟</span>`;
+      ? `<img src="assets/cards/modo-${id}.webp" width="800" height="400" alt="" draggable="false"
+          onerror="this.outerHTML='<span class=&quot;variante-sem-capa&quot;>${ICONE[id] || "♟"}</span>'">`
+      : `<span class="variante-sem-capa">${ICONE[id] || "♟"}</span>`;
     return `<label class="variante-opcao">
       <input type="radio" name="variante" value="${id}" ${id === selecionada ? "checked" : ""}>
       <span class="variante-cartao">${capa}<span class="variante-nome">${nome}</span></span>

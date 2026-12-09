@@ -78,6 +78,11 @@ const SONS = {
 
   /* ----- Super Aleatório ----- */
   // a carta entra girando: vento subindo
+  bomba: () => { ruido(0.75, 0.85, 1700, 80); tom(62, 0.6, "sawtooth", 0.16, 0, -25); toc(0.9, 260); },
+  plantar: () => { toc(0.5, 500); tom(1800, 0.05, "square", 0.03, 0.06); tom(2100, 0.05, "square", 0.03, 0.12); },
+  powerup: () => [784, 1047, 1319, 1760].forEach((f, i) => tom(f, 0.14, "square", 0.05, i * 0.05)),
+  muralha: () => { ruido(0.45, 0.6, 400, 60); toc(1, 240); setTimeout(() => toc(0.8, 200), 120); },
+  chutar: () => { toc(0.7, 1200); tom(500, 0.18, "triangle", 0.06, 0.02, 600); },
   carta: () => { ruido(0.45, 0.22, 300, 3200); tom(220, 0.4, "triangle", 0.05, 0.05, 440); },
   // a carta vira: estalo + brilho mágico subindo
   virarCarta: () => { toc(0.7, 2600); [784, 1047, 1319, 1760, 2093].forEach((f, i) => tom(f, 0.2, "triangle", 0.06, 0.04 + i * 0.05, 90)); },

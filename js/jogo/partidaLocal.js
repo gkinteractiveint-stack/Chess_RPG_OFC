@@ -35,6 +35,7 @@ import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js"
 import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
 import { historicoNevoa, mostrarCortina, abrirRegrasNevoa } from "../ui/nevoaUI.js";
 import { abrirRegrasGigante } from "../ui/giganteUI.js";
+import { BarraBomba, filtrarBomba, abrirRegrasBombing } from "../ui/bombingUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { CONFIG } from "../config.js";
@@ -75,6 +76,9 @@ export class PartidaLocal {
       aoComando: (acao) => this.responder(acao),
       aoFechar: (id) => this.aposBatalha(id),
     });
+    // Bombing: botão "Soltar bomba" — ao ligar/desligar, o Rei já mostra as casas de novo.
+    this.barra = BarraBomba.da(tela);
+    this.barra.configurar({ aoMudar: () => this.selecionarRei() });
     this.ligarBotoes();
     this.novaPartida();
   }
@@ -106,7 +110,11 @@ export class PartidaLocal {
       this.tabuleiro = new Tabuleiro(this.tela.querySelector("#tabuleiro"), {
         colunas: regras.info.colunas,
         linhas: regras.info.linhas,
-        jogadasLegais: (casa) => (this.motor.resultado ? [] : this.motor.regras.jogadasLegais(this.motor.estado, casa)),
+        jogadasLegais: (casa) => {
+          if (this.motor.resultado) return [];
+          const l = this.motor.regras.jogadasLegais(this.motor.estado, casa);
+          return this.motor.regras.bombing ? filtrarBomba(l, this.barra.ligada) : l;
+        },
         // Pode mexer quem estiver na vez — menos o bot, que joga sozinho.
         podeSelecionar: (_casa, peca) => !this.motor.resultado && !this.motor.pendencia && peca.cor === this.motor.vezDe && !this.vezDoBot(),
         aoJogar: (jogada) => (this.vezDoBot() ? false : this.jogar(jogada)),
@@ -125,7 +133,9 @@ export class PartidaLocal {
     const desfazer = this.tela.querySelector("#btn-desfazer");
     desfazer.hidden = !this.bot;
     this.tela.querySelector("#btn-girar").hidden = Boolean(this.bot);
-    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas && !regras.nevoa && !regras.gigante;
+    this.tela.querySelector("#btn-regras").hidden = !regras.batalha && !regras.duelo && !regras.cartas && !regras.nevoa && !regras.gigante && !regras.bombing;
+    this.barra.mostrar(Boolean(regras.bombing));
+    this.tabuleiro.cenario.atualizar(null); // tabuleiro novo (sorteado de novo): nada de animar a troca
 
     this.aplicarNevoa();
     const v = this.motor.visao();
@@ -149,6 +159,7 @@ export class PartidaLocal {
       return false;
     }
     this.avisarContra(r.lance, cor);
+    this.barra.definir(false);
     if (r.pendente) {
       // Investida sobre quem tem contra-ataque: a peça ainda NÃO anda — primeiro
       // o dono da peça atacada decide se confronta.
@@ -392,6 +403,7 @@ export class PartidaLocal {
   atualizarTudo() {
     const v = this.motor.visao();
     this.aplicarNevoa();
+    this.atualizarBombing(v);
     this.tabuleiro.definirUltimoLance(v.ultimoLance);
     this.tabuleiro.definirXeque(v.xeque);
     this.painel.atualizarHistorico(historicoNevoa(v.historico, this.ladoNevoa()));
@@ -402,6 +414,24 @@ export class PartidaLocal {
     atualizarHudCaos(v.extras);
     if (v.resultado && !this.batalha.aberta) this.mostrarFim(v);
     else this.atualizarStatus();
+  }
+
+  /** Bombing: paredes, bombas e power-ups no tabuleiro + a barra de quem joga. */
+  atualizarBombing(v) {
+    if (!this.motor.regras.bombing) { this.tabuleiro.cenario.atualizar(null); return; }
+    this.tabuleiro.cenario.atualizar(v.extras);
+    const cor = this.corHumano || v.vezDe;
+    const casaRei = Object.keys(v.pecas).find((c) => v.pecas[c].cor === cor) || null;
+    const minhaVez = !v.resultado && v.vezDe === cor && !this.vezDoBot() && !this.pausado;
+    this.barra.atualizar(v.extras, cor, minhaVez, casaRei);
+  }
+
+  /** Seleciona o Rei de quem joga (para mostrar as casas com/sem bomba). */
+  selecionarRei() {
+    const v = this.motor.visao();
+    if (v.resultado || this.vezDoBot() || this.tabuleiro.bloqueado) return;
+    const casa = Object.keys(v.pecas).find((c) => v.pecas[c].cor === v.vezDe);
+    if (casa) this.tabuleiro.selecionar(casa);
   }
 
   atualizarStatus() {
@@ -602,7 +632,7 @@ export class PartidaLocal {
       this.girarPara(this.tabuleiro.orientacao === "brancas" ? "pretas" : "brancas");
     });
     on("#btn-desfazer", () => this.desfazer());
-    on("#btn-regras", () => (this.motor.regras.gigante ? abrirRegrasGigante() : this.motor.regras.nevoa ? abrirRegrasNevoa() : this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.motor.regras.bombing ? abrirRegrasBombing() : this.motor.regras.gigante ? abrirRegrasGigante() : this.motor.regras.nevoa ? abrirRegrasNevoa() : this.motor.regras.cartas ? abrirRegrasAleatorio() : this.motor.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-nova", async () => {
       if (!this.motor.resultado && this.motor.lances.length) {
         const ok = await abrirModal({
@@ -629,6 +659,7 @@ export class PartidaLocal {
     this.batalha.destruir();
     this.tiroteio?.destruir();
     this.tiroteio = null;
+    this.barra.mostrar(false);
     pararMusicaTabuleiro();
   }
 

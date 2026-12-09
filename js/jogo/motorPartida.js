@@ -208,6 +208,9 @@ export function textoResultado(res) {
     abandono: "por abandono",
     regicidio: "— o rei caiu em batalha",
     reiCapturado: "— o rei foi capturado na névoa",
+    explodido: "— o rei foi pelos ares 💥",
+    esmagado: "— o rei foi esmagado pela muralha",
+    explosaoDupla: "— os dois reis explodiram juntos",
     cancelada: "— o host encerrou a sala",
   }[res.tipo] || "";
   return `${v} ${motivo}`.trim();
@@ -226,5 +229,8 @@ export const TITULO_RESULTADO = {
   abandono: "Abandono",
   regicidio: "O rei caiu!",
   reiCapturado: "Rei capturado!",
+  explodido: "BOOM! 💥",
+  esmagado: "Esmagado!",
+  explosaoDupla: "Explosão dupla!",
   cancelada: "Partida cancelada",
 };

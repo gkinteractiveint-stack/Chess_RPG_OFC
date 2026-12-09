@@ -36,6 +36,7 @@ import { perguntarConfronto, abrirRegras, abrirRegrasTPS } from "../ui/rpgUI.js"
 import { revelarCarta, atualizarHudCaos, abrirRegrasAleatorio, fecharCartas } from "../ui/cartasCaos.js";
 import { historicoNevoa, abrirRegrasNevoa } from "../ui/nevoaUI.js";
 import { abrirRegrasGigante } from "../ui/giganteUI.js";
+import { BarraBomba, filtrarBomba, abrirRegrasBombing } from "../ui/bombingUI.js";
 import { Tiroteio } from "../ui/tiroteio.js";
 import {
   registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
@@ -75,7 +76,11 @@ export class PartidaOnline {
     this.tabuleiro = new Tabuleiro($("#tabuleiro", tela), {
       colunas: this.regras.info.colunas,
       linhas: this.regras.info.linhas,
-      jogadasLegais: (casa) => (this.possoJogar() ? this.regras.jogadasLegais(this.estadoRegras(), casa) : []),
+      jogadasLegais: (casa) => {
+        if (!this.possoJogar()) return [];
+        const l = this.regras.jogadasLegais(this.estadoRegras(), casa);
+        return this.regras.bombing ? filtrarBomba(l, this.barra.ligada) : l;
+      },
       podeSelecionar: (_c, peca) => this.possoJogar() && peca.cor === this.cliente.minhaCor,
       aoJogar: (j) => this.jogar(j),
     });
@@ -94,7 +99,10 @@ export class PartidaOnline {
     this.tiroteio = null;         // Chess TPS: tiroteio aberto agora
     this.dueloVisto = null;       // id do último duelo cuja tela já abriu
     this.lutando = Boolean(this.regras.batalha || this.regras.duelo); // variante com confronto
-    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas && !this.regras.nevoa && !this.regras.gigante;
+    $("#btn-regras", tela).hidden = !this.lutando && !this.regras.cartas && !this.regras.nevoa && !this.regras.gigante && !this.regras.bombing;
+    this.barra = BarraBomba.da(tela);
+    this.barra.mostrar(Boolean(this.regras.bombing));
+    this.barra.configurar({ aoMudar: () => this.selecionarRei() });
     this.cartaVista = null;       // Super Aleatório: n da última carta já mostrada (null = ainda não desenhou)
     this.revelando = false;
     if (this.lutando) precarregarMusica(Boolean(this.regras.duelo));
@@ -136,7 +144,8 @@ export class PartidaOnline {
   /** Estado das regras da partida oficial (desserializado uma vez por versão). */
   estadoRegras() {
     const p = this.partida;
-    if (!p) return this.regras.estadoInicial();
+    // Antes de começar: um tabuleiro de exemplo, sempre o mesmo (o Bombing sorteia um novo a cada chamada).
+    if (!p) return (this.estadoPrevia ??= this.regras.estadoInicial());
     if (this.cacheTabuleiro.chave !== p.tabuleiro) {
       this.cacheTabuleiro = { chave: p.tabuleiro, estado: this.regras.desserializar(p.tabuleiro) };
     }
@@ -270,6 +279,7 @@ export class PartidaOnline {
       this.chaveExibida = chave;
       this.nExibido = nLances;
     }
+    this.atualizarBombing(est, extras);
     if (!this.revelando) this.cartaVista = nCarta; // entrou no meio / ressincronizou: não reprisa carta velha
     this.tabuleiro.definirUltimoLance(p?.lances?.[nLances - 1] || null);
     this.tabuleiro.definirXeque(this.regras.casaEmXeque(est));
@@ -368,6 +378,23 @@ export class PartidaOnline {
     else tocar("mover");
   }
 
+  /** Bombing: cenário no tabuleiro e a barra com os meus poderes. */
+  atualizarBombing(est, extras, podeAgir = this.possoJogar()) {
+    if (!this.regras.bombing) return;
+    this.tabuleiro.cenario.atualizar(extras);
+    const cor = this.cliente.minhaCor || this.regras.vezDe(est);
+    const pecas = this.regras.pecas(est);
+    const casaRei = Object.keys(pecas).find((c) => pecas[c].cor === cor) || null;
+    this.barra.atualizar(extras, cor, podeAgir, casaRei);
+  }
+
+  selecionarRei() {
+    if (!this.possoJogar()) return;
+    const pecas = this.regras.pecas(this.estadoRegras());
+    const casa = Object.keys(pecas).find((c) => pecas[c].cor === this.cliente.minhaCor);
+    if (casa) this.tabuleiro.selecionar(casa);
+  }
+
   /** Clique/arrasto do jogador: otimista na tela, intenção para o host. */
   jogar(jogada) {
     if (!this.possoJogar()) return false;
@@ -383,6 +410,8 @@ export class PartidaOnline {
       return true;
     }
     this.tabuleiro.render(this.regras.pecas(r.estado), { lance: r.lance });
+    this.barra.definir(false);
+    this.atualizarBombing(r.estado, this.regras.extras?.(r.estado) || null, false);
     this.somDoLance(r.lance, r.estado);
     this.tabuleiro.definirUltimoLance(r.lance);
     this.tabuleiro.definirXeque(this.regras.casaEmXeque(r.estado));
@@ -769,7 +798,7 @@ export class PartidaOnline {
       if (ok) this.cliente.desistir();
     });
     on("#btn-revanche", () => { tocar("pop"); this.cliente.pedirRevanche(); });
-    on("#btn-regras", () => (this.regras.gigante ? abrirRegrasGigante() : this.regras.nevoa ? abrirRegrasNevoa() : this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
+    on("#btn-regras", () => (this.regras.bombing ? abrirRegrasBombing() : this.regras.gigante ? abrirRegrasGigante() : this.regras.nevoa ? abrirRegrasNevoa() : this.regras.cartas ? abrirRegrasAleatorio() : this.regras.duelo ? abrirRegrasTPS() : abrirRegras()));
     on("#btn-levantar", () => { tocar("pop"); this.cliente.levantar(); });
     on("#btn-fila", () => {
       tocar("pop");
@@ -840,6 +869,7 @@ export class PartidaOnline {
     this.tiroteio?.destruir();
     this.tiroteio = null;
     this.chat.destruir();
+    this.barra.mostrar(false);
     pararMusicaTabuleiro();
     this.fecharJanelaFim();
     this.menu.fechar({ silencioso: true });

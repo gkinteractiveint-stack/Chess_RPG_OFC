@@ -9,6 +9,7 @@ import { TPS } from "./tps.js";
 import { Aleatorio } from "./aleatorio.js";
 import { Nevoa } from "./nevoa.js";
 import { Gigante } from "./gigante.js";
+import { Bombing } from "./bombing.js";
 
 const VARIANTES = new Map();
 
@@ -34,3 +35,4 @@ registrarVariante(TPS);      // xadrez com tiroteio 3D nas capturas (contra o bo
 registrarVariante(Aleatorio); // clássico + cartas de casualidade que mudam as regras
 registrarVariante(Nevoa);     // só vê o que as suas peças alcançam; vence quem capturar o rei
 registrarVariante(Gigante);   // 10×10 com Arcebispo, Chanceler e Dragão
+registrarVariante(Bombing);   // só os Reis, bombas, paredes e power-ups

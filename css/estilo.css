@@ -2339,3 +2339,133 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .gigante-pecas .peca-estatica { width: 52px; height: 52px; display: block; }
 .gigante-pecas .peca-estatica svg { width: 100%; height: 100%; }
 .gigante-pecas small { display: block; opacity: .8; }
+
+/* ===================================================================== */
+/* Bombing: pilares, caixas, bombas, power-ups, fogo e a barra de ação     */
+/* ===================================================================== */
+/* sem z-index: fica entre as casas e as marcas/peças pela ordem do HTML */
+.tab-cenario { position: absolute; inset: 0; pointer-events: none; }
+.bl, .chama {
+  position: absolute; left: 0; top: 0;
+  width: calc(100% / var(--cols)); height: calc(100% / var(--rows));
+  transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%));
+  container-type: size;
+}
+.bl::before { content: ""; position: absolute; }
+/* Pilar: bloco de pedra que nunca quebra */
+.bl-pilar::before {
+  inset: 3%; border-radius: 10%;
+  background: linear-gradient(150deg, #7a82a6 0%, #4a5174 45%, #2d3250 100%);
+  box-shadow: inset 0 4cqmin 0 rgba(255,255,255,.18), inset 0 -7cqmin 0 rgba(0,0,0,.35), 0 4cqmin 6cqmin rgba(0,0,0,.45);
+}
+.bl-pilar::after {
+  content: ""; position: absolute; inset: 22%; border-radius: 8%;
+  border: 3cqmin solid rgba(255,255,255,.08); border-top-color: rgba(255,255,255,.16);
+}
+.bl-pilar.caindo { animation: pilar-cai .5s cubic-bezier(.5,0,.75,0) backwards; }
+@keyframes pilar-cai { from { transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100% - 120%)); opacity: 0; } }
+/* Caixa de madeira */
+.bl-caixa::before {
+  inset: 9%; border-radius: 9%;
+  background:
+    linear-gradient(45deg, transparent 43%, #7b4a1e 44% 56%, transparent 57%),
+    repeating-linear-gradient(0deg, #d3964f 0 23%, #a86a2f 23% 26%);
+  border: 6cqmin solid #6c3f17;
+  box-shadow: inset 0 0 0 2.5cqmin rgba(255,224,170,.35), 0 5cqmin 6cqmin rgba(0,0,0,.4);
+}
+.bl-caixa.quebrando::before { animation: caixa-quebra .5s ease-in forwards; }
+@keyframes caixa-quebra {
+  30% { transform: scale(1.12) rotate(-6deg); filter: brightness(1.8); }
+  to { transform: scale(.2) rotate(25deg); opacity: 0; }
+}
+/* Power-up no chão */
+.bl-item { display: grid; place-items: center; }
+.bl-item span {
+  width: 70%; height: 70%; display: grid; place-items: center; border-radius: 50%;
+  font-size: 40cqmin; line-height: 1;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.55), rgba(255,255,255,.08) 60%);
+  box-shadow: 0 0 0 2cqmin rgba(255,255,255,.6), 0 0 14cqmin var(--brilho, #ffd166);
+  animation: item-flutua 1.6s ease-in-out infinite;
+}
+.item-fogo { --brilho: #ff7b2e; } .item-bomba { --brilho: #9aa6ff; }
+.item-chute { --brilho: #2ee6a0; } .item-luva { --brilho: #ff6bd5; }
+@keyframes item-flutua { 50% { transform: translateY(-6%) scale(1.06); } }
+.bl-item.surgindo span { animation: item-surge .5s var(--mola); }
+@keyframes item-surge { from { transform: scale(0) rotate(-90deg); } }
+.bl-item.coletado span { animation: item-pega .45s ease-out forwards; }
+@keyframes item-pega { to { transform: translateY(-60%) scale(1.6); opacity: 0; } }
+/* Bomba */
+.bl-bomba { display: grid; place-items: center; transition: transform .38s cubic-bezier(.3,.9,.35,1.12); }
+.bl-bomba.voando { transition-duration: .42s; }
+.bl-bomba.voando .bomba-svg { animation: bomba-voa .42s ease-out; }
+@keyframes bomba-voa { 50% { transform: translateY(-45%) scale(1.15) rotate(180deg); } }
+.bl-bomba::before { left: 18%; right: 18%; bottom: 8%; height: 14%; border-radius: 50%; background: rgba(0,0,0,.35); }
+.bl-bomba.brancas::before { box-shadow: 0 0 0 2cqmin #f6f0e3; }
+.bl-bomba.pretas::before { box-shadow: 0 0 0 2cqmin #8a6cff; }
+.bomba-svg { position: relative; width: 80%; height: 80%; overflow: visible; filter: drop-shadow(0 3cqmin 2cqmin rgba(0,0,0,.45)); animation: bomba-pulsa 1s ease-in-out infinite; }
+.bl-bomba.quase .bomba-svg { animation-duration: .32s; filter: drop-shadow(0 0 6cqmin #ff3b30); }
+@keyframes bomba-pulsa { 50% { transform: scale(1.08); } }
+.bomba-svg .faisca { transform-origin: 53px 8px; animation: faisca .18s steps(2) infinite; }
+@keyframes faisca { 50% { transform: scale(.6) rotate(45deg); opacity: .7; } }
+.bl-bomba .pavio {
+  position: absolute; right: 6%; top: 4%; min-width: 34cqmin; height: 34cqmin; padding: 0 4cqmin;
+  display: grid; place-items: center; border-radius: 99px;
+  background: #fff; color: #1a1e30; font-size: 24cqmin; font-weight: 900; line-height: 1;
+  box-shadow: 0 2cqmin 4cqmin rgba(0,0,0,.4);
+}
+.bl-bomba.quase .pavio { background: #ff3b30; color: #fff; }
+.bl-bomba.plantada .bomba-svg { animation: bomba-cai .4s var(--mola); }
+@keyframes bomba-cai { from { transform: scale(0) translateY(-40%); } }
+/* Fogo */
+.chama { z-index: 5; display: grid; place-items: center; animation: chama .6s ease-out forwards; }
+.chama::before {
+  content: ""; position: absolute; inset: -4%; border-radius: 22%;
+  background: radial-gradient(circle, #fff7c2 0%, #ffd166 28%, #ff7b2e 58%, rgba(255,59,48,.0) 75%);
+  filter: blur(1.5cqmin);
+}
+.chama.centro::before { inset: -18%; border-radius: 50%; }
+@keyframes chama { from { transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%)) scale(.3); opacity: 1; } 35% { opacity: 1; } to { transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%)) scale(1.15); opacity: 0; } }
+.particula-fogo { background: #ffb347; box-shadow: 0 0 10px #ff6b1a; border-radius: 50%; }
+.tabuleiro.tremendo { animation: tremer-tab .42s ease-out; }
+@keyframes tremer-tab { 20% { translate: -5px 3px; } 40% { translate: 5px -3px; } 60% { translate: -3px -2px; } 80% { translate: 2px 2px; } }
+/* Casas em perigo e a muralha chegando */
+.casa.perigo::after { background: rgba(255,138,60,.22); }
+.casa.perigo-ja::after { background: rgba(255,45,30,.45); animation: perigo-pisca .5s ease-in-out infinite alternate; }
+@keyframes perigo-pisca { to { background: rgba(255,45,30,.2); } }
+.casa.muralha-vindo { box-shadow: inset 0 0 0 3px rgba(255,70,70,.85); animation: muralha-pisca .8s ease-in-out infinite alternate; }
+@keyframes muralha-pisca { to { box-shadow: inset 0 0 0 1px rgba(255,70,70,.3); } }
+/* Marcas das jogadas */
+.com-bombing .marca { container-type: size; }
+.com-bombing .marca-bomba.marca-ponto i, .com-bombing .marca-ficar i, .com-bombing .marca-chute i, .com-bombing .marca-arremesso i {
+  width: 58%; height: 58%; display: grid; place-items: center; font-style: normal; font-size: 36cqmin; line-height: 1;
+}
+.com-bombing .marca-bomba.marca-ponto i { background: radial-gradient(circle at 35% 35%, #ffd9b0, #ff7b2e 60%, #c2410c); box-shadow: 0 0 16px rgba(255,123,46,.9); }
+.com-bombing .marca-ficar i::after { content: "⏸"; color: #062b1e; }
+.com-bombing .marca-ficar.marca-bomba i::after { content: "💣"; }
+.com-bombing .marca-chute i::after { content: "👟"; }
+.com-bombing .marca-arremesso i { background: radial-gradient(circle at 35% 35%, #ffd0f2, #ff6bd5 60%, #a21caf); box-shadow: 0 0 16px rgba(255,107,213,.9); }
+.com-bombing .marca-arremesso i::after { content: "🧤"; }
+/* Barra: botão de bomba + poderes */
+.barra-bombing {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 8px 0 2px; padding: 8px 10px; border-radius: 14px;
+  background: rgba(16,19,35,.75); border: 1px solid var(--borda);
+}
+.barra-bombing[hidden] { display: none; }
+.bb-bomba {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
+  border: 2px solid #ff7b2e; background: transparent; color: var(--texto);
+  font: inherit; font-weight: 800; cursor: pointer; transition: background .15s, transform .15s, opacity .15s;
+}
+.bb-bomba:hover:not(:disabled) { background: rgba(255,123,46,.15); }
+.bb-bomba.ligada { background: linear-gradient(180deg, #ff9a4d, #e8590c); color: #fff; box-shadow: 0 0 18px rgba(255,123,46,.6); animation: bb-pulsa .8s ease-in-out infinite alternate; }
+@keyframes bb-pulsa { to { transform: scale(1.04); } }
+.bb-bomba:disabled { opacity: .4; cursor: not-allowed; }
+.bb-icone { font-size: 1.2em; line-height: 1; }
+.bb-poderes { display: flex; gap: 10px; font-weight: 800; font-size: 14px; color: var(--texto); }
+.bb-poderes .falta { opacity: .25; filter: grayscale(1); }
+.bb-morte { color: #ff6b6b; }
+.bombing-itens { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.bombing-itens li { display: flex; gap: 10px; align-items: center; }
+.bombing-itens li > span { font-size: 26px; width: 40px; text-align: center; }
+.bombing-itens small { display: block; color: var(--texto-2); }

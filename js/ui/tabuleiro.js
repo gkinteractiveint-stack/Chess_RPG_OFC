@@ -24,6 +24,7 @@
  * Peças com { hp, hpMax } (modo RPG) ganham uma barrinha de vida quando feridas.
  */
 import { svgPeca } from "./pecas.js";
+import { CenarioBombing } from "./bombingUI.js";
 import { explosao, respingo } from "./efeitos.js";
 import { tocar } from "./som.js";
 import { CONFIG } from "../config.js";
@@ -65,6 +66,7 @@ export class Tabuleiro {
     el.style.setProperty("--anim", `${CONFIG.ANIMACAO_MS}ms`);
     el.innerHTML = `
       <div class="tab-casas"></div>
+      <div class="tab-cenario"></div>
       <div class="tab-marcas"></div>
       <div class="tab-pecas"></div>
       <div class="tab-efeitos"></div>`;
@@ -74,6 +76,7 @@ export class Tabuleiro {
     this.camMarcas = el.querySelector(".tab-marcas");
     this.camPecas = el.querySelector(".tab-pecas");
     this.camEfeitos = el.querySelector(".tab-efeitos");
+    this.cenario = new CenarioBombing(this, el.querySelector(".tab-cenario"));
     this.desenharCasas();
     // comprou/equipou outro estilo de peças na loja: redesenha as peças na hora
     document.addEventListener("visual-mudou", () => {
@@ -380,6 +383,7 @@ export class Tabuleiro {
       this.posicionar(el, casa);
       setTimeout(() => el.classList.remove("movendo"), CONFIG.ANIMACAO_MS * 2);
     }
+    this.cenario.reposicionar();
     this.el.classList.add("girando");
     setTimeout(() => this.el.classList.remove("girando"), 600);
     this.definirUltimoLance(this.ultimo);
@@ -476,7 +480,7 @@ export class Tabuleiro {
     ordenadas.forEach((l, i) => {
       const { x, y } = this.xy(l.para);
       const m = document.createElement("div");
-      m.className = `marca ${l.captura ? "marca-captura" : "marca-ponto"}${l.promocao ? " marca-promocao" : ""}`;
+      m.className = `marca ${l.captura ? "marca-captura" : "marca-ponto"}${l.promocao ? " marca-promocao" : ""}${l.tipo ? ` marca-${l.tipo}` : ""}${l.bomba ? " marca-bomba" : ""}`;
       m.style.setProperty("--x", x);
       m.style.setProperty("--y", y);
       m.style.animationDelay = `${i * 28}ms`;
@@ -598,7 +602,9 @@ export class Tabuleiro {
       if (!promocao) return;
     }
     this.limparSelecao();
-    const ok = await this.op.aoJogar?.(promocao ? { de, para, promocao } : { de, para });
+    // Variantes podem mandar a jogada pronta (ex.: Bombing: { de, para, bomba }).
+    const jogada = legal.jogada ? { ...legal.jogada } : promocao ? { de, para, promocao } : { de, para };
+    const ok = await this.op.aoJogar?.(jogada);
     if (ok === false && this.els[de] === el) {
       this.voltar(el);
       this.animar(el?.firstElementChild, "negar");
