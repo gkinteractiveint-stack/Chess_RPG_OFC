@@ -2592,7 +2592,7 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .mc-rodada { color: var(--texto-2); font-size: 12px; }
 .mc-vidas { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; letter-spacing: -1px; }
 .mc-vidas small { color: var(--texto-2); letter-spacing: 0; }
-.mc-mao { display: flex; gap: 7px; overflow-x: auto; padding: 6px 2px 4px; scrollbar-width: none; min-height: 112px; }
+.mc-mao { display: flex; gap: 8px; overflow-x: auto; overflow-y: visible; padding: 16px 8px 6px; margin-top: -8px; scrollbar-width: none; min-height: 122px; }
 .mc-mao::-webkit-scrollbar { display: none; }
 .mc-vazia { margin: auto; color: var(--texto-2); font-size: 13px; }
 .mc-carta {
@@ -2747,7 +2747,12 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .ranq-lado.eu { animation: rq-entra-e .55s var(--mola) backwards; }
 .ranq-lado.ele { animation: rq-entra-d .55s .1s var(--mola) backwards; }
 .ranq-lado-tag { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--texto-2); }
-.ranq-lado .emblema-elo { margin: 2px 0 6px; }
+.ranq-avatar {
+  display: grid; place-items: center; width: 92px; height: 92px; margin: 2px 0 6px; border-radius: 50%; overflow: hidden;
+  font-size: 50px; line-height: 1; background: radial-gradient(circle at 50% 35%, #2c3360, #151a33);
+  border: 3px solid var(--elo); box-shadow: 0 0 0 4px rgba(0,0,0,.3), 0 0 22px color-mix(in srgb, var(--elo) 45%, transparent);
+}
+.ranq-avatar .avatar-foto { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ranq-lado-nome { font-size: 18px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ranq-lado-elo { padding: 3px 12px; border-radius: 99px; font-weight: 800; font-size: 13px; color: color-mix(in srgb, var(--elo) 70%, #fff); background: rgba(0,0,0,.3); border: 1px solid color-mix(in srgb, var(--elo) 40%, transparent); }
 .ranq-lado-trofeus { color: var(--texto-2); font-weight: 800; font-size: 14px; }
@@ -2762,7 +2767,7 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 @keyframes rq-pop { from { transform: scale(0); } }
 @keyframes rq-entra-e { from { transform: translateX(-60px); opacity: 0; } }
 @keyframes rq-entra-d { from { transform: translateX(60px); opacity: 0; } }
-@media (max-width: 380px) { .ranq-lado .emblema-elo { --tam: 70px !important; } .ranq-x { width: 44px; height: 44px; } }
+@media (max-width: 380px) { .ranq-avatar { width: 74px; height: 74px; font-size: 40px; } .ranq-x { width: 44px; height: 44px; } }
 
 /* Fim de partida */
 .fim-ranqueada {

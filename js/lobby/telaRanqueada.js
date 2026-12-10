@@ -6,7 +6,7 @@
  * A sala em si (host/cliente/jogador da mesa) é com o main.js (aoAchar).
  */
 import { MODOS_RANQUEADA, eloDe, emblemaElo } from "../perfil/elos.js";
-import { ranqueadaAtual, aoMudarPerfil } from "../perfil/perfil.js";
+import { ranqueadaAtual, aoMudarPerfil, avatarParaRede, avatarDeRede, emojisDeAvatar } from "../perfil/perfil.js";
 import { seletorVariante, ativarSeletorVariante } from "../ui/seletorVariante.js";
 import { cartaoElo, abrirElos } from "../ui/ranqueadaUI.js";
 import { BuscaRanqueada } from "./buscaRanqueada.js";
@@ -89,8 +89,9 @@ export class TelaRanqueada {
     tocar("pop");
     const variante = this.variante;
     const r = ranqueadaAtual();
-    const eu = { id: meuId(), nome: this.apelido(), trofeus: r.trofeus, seq: r.seq };
+    const eu = { id: meuId(), nome: this.apelido(), trofeus: r.trofeus, seq: r.seq, av: null };
     this.estadoBusca(variante, eu);
+    eu.av = await avatarPequeno();
     let banco;
     try {
       banco = await obterBanco();
@@ -169,7 +170,7 @@ export class TelaRanqueada {
       const i = eloDe(p.trofeus);
       return `<div class="ranq-lado ${classe}" style="--elo:${i.elo.cor};--elo2:${i.elo.cor2}">
         <span class="ranq-lado-tag">${rotulo}</span>
-        ${emblemaElo(p.trofeus, 88)}
+        <span class="ranq-avatar">${avatarDeRede(p.av)}</span>
         <b class="ranq-lado-nome">${esc(p.nome)}</b>
         <span class="ranq-lado-elo">${i.nome}</span>
         <small class="ranq-lado-trofeus">🏆 ${p.trofeus}</small>
@@ -205,6 +206,29 @@ export class TelaRanqueada {
 }
 
 /** Alguém da mesa para jogar quando ninguém aparece: nome de gente, troféus perto dos seus. */
+/** Quem vem da mesa usa um avatar da loja (os baratos aparecem mais, como na vida real). */
+function avatarAleatorio() {
+  const todos = emojisDeAvatar();
+  return Math.random() < 0.45 ? todos[0] : todos[Math.floor(Math.random() * todos.length)];
+}
+
+/** Meu avatar para o adversário ver: a foto vai reduzida (~64 px) para o ticket ficar leve. */
+async function avatarPequeno() {
+  const av = avatarParaRede();
+  if (!av.f) return av;
+  try {
+    const img = new Image();
+    img.src = av.f;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = c.height = 72;
+    c.getContext("2d").drawImage(img, 0, 0, 72, 72);
+    return { f: c.toDataURL("image/jpeg", 0.8) };
+  } catch {
+    return { e: "🙂" };
+  }
+}
+
 function adversarioDaMesa(eu) {
   const variacao = Math.round(-70 + Math.random() * 110); // um pouco abaixo, às vezes acima
   const trofeus = Math.max(0, eu.trofeus + variacao);
@@ -213,6 +237,7 @@ function adversarioDaMesa(eu) {
     nome: nomeAleatorio([eu.nome]),
     trofeus,
     seq: Math.random() < 0.25 ? 2 + Math.floor(Math.random() * 3) : Math.floor(Math.random() * 2),
+    av: { e: avatarAleatorio() },
     mesa: true,
   };
 }

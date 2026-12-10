@@ -238,6 +238,25 @@ export function avatarHtml() {
   return item.foto ? `<img class="avatar-foto" src="${perfil.foto}" alt="" draggable="false">` : item.emoji;
 }
 
+/** Avatar para mandar a outro jogador: { f: foto (dataURL) } ou { e: emoji }. */
+export function avatarParaRede() {
+  const item = equipado("avatar");
+  return item.foto && perfil.foto ? { f: perfil.foto } : { e: item.emoji || "🙂" };
+}
+
+const EMOJIS_AVATAR = new Set(ITENS.filter((i) => i.cat === "avatar" && i.emoji).map((i) => i.emoji));
+/** Emojis de avatar da loja (para quem vem da mesa). */
+export const emojisDeAvatar = () => [...EMOJIS_AVATAR];
+
+/**
+ * HTML de um avatar que veio da rede. Só aceita foto em dataURL de imagem
+ * (sem aspas nem nada que escape do atributo) ou um emoji da loja.
+ */
+export function avatarDeRede(av) {
+  if (av && fotoValida(av.f)) return `<img class="avatar-foto" src="${av.f}" alt="" draggable="false">`;
+  return av && EMOJIS_AVATAR.has(av.e) ? av.e : "🙂";
+}
+
 /** A foto enviada pelo jogador ("" se não tem). */
 export function fotoDoPerfil() { return perfil.foto; }
 

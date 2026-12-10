@@ -2,7 +2,7 @@
  * buscaRanqueada.js — "Procurar partida" da ranqueada (sem criar mesa).
  *
  * Cada pessoa procurando deixa um ticket em ranked/fila/{modo}/{id}:
- *   { nome, trofeus, seq, desde, sinal, par }
+ *   { nome, trofeus, seq, av (avatar: foto pequena ou emoji), desde, sinal, par }
  * Todos ouvem a fila do modo. Quando dois tickets combinam (elos.combinam:
  * primeiro troféus e sequência parecidos; depois de alguns segundos, mesmo elo
  * ou um abaixo/acima), o de menor id faz uma TRANSAÇÃO que marca os dois com o
@@ -59,8 +59,8 @@ export class BuscaRanqueada {
   }
 
   gravarTicket() {
-    const { nome, trofeus, seq } = this.eu;
-    return this.banco.gravar(this.meu, { nome, trofeus, seq, desde: this.desde, sinal: this.banco.agora(), par: null });
+    const { nome, trofeus, seq, av = null } = this.eu;
+    return this.banco.gravar(this.meu, { nome, trofeus, seq, av, desde: this.desde, sinal: this.banco.agora(), par: null });
   }
 
   tique() {
@@ -107,8 +107,8 @@ export class BuscaRanqueada {
       await this.banco.transacao(this.caminho, (atual) => {
         const a = atual?.[eu.id], b = atual?.[c.id];
         if (!a || a.par || !b || b.par) return undefined;
-        a.par = { papel: "host", codigo, cor: corHost, adv: { id: c.id, nome: b.nome, trofeus: b.trofeus, seq: b.seq } };
-        b.par = { papel: "cliente", codigo, cor: outraCor, adv: { id: eu.id, nome: a.nome, trofeus: a.trofeus, seq: a.seq } };
+        a.par = { papel: "host", codigo, cor: corHost, adv: { id: c.id, nome: b.nome, trofeus: b.trofeus, seq: b.seq, av: b.av || null } };
+        b.par = { papel: "cliente", codigo, cor: outraCor, adv: { id: eu.id, nome: a.nome, trofeus: a.trofeus, seq: a.seq, av: a.av || null } };
         return atual;
       });
     } catch (e) {
