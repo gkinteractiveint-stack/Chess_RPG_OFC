@@ -12,9 +12,10 @@ const CAPAS = new Set(ORDEM);
 const ICONE = { bombing: "💣", clashing: "🃏" };
 const posicao = (id) => (ORDEM.includes(id) ? ORDEM.indexOf(id) : ORDEM.length);
 
-export function seletorVariante(modo, selecionada = CONFIG.VARIANTE_PADRAO) {
+/** @param {string[]} [somente]  lista fixa de modos (ranqueada); ignora `modo` */
+export function seletorVariante(modo, selecionada = CONFIG.VARIANTE_PADRAO, somente = null) {
   const variantes = listarVariantes()
-    .filter((variante) => !variante.modos || variante.modos.includes(modo))
+    .filter((variante) => (somente ? somente.includes(variante.id) : !variante.modos || variante.modos.includes(modo)))
     .sort((a, b) => posicao(a.id) - posicao(b.id));
   if (!variantes.some((variante) => variante.id === selecionada)) {
     selecionada = variantes.find((variante) => variante.id === CONFIG.VARIANTE_PADRAO)?.id ?? variantes[0]?.id;

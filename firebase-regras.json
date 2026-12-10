@@ -22,6 +22,20 @@
       }
     },
 
+    "ranked": {
+      "fila": {
+        "$variante": {
+          ".read": "auth != null",
+          ".write": "auth != null && ($variante === 'classico' || $variante === 'gigante' || $variante === 'tps' || $variante === 'clashing')",
+          "$jogador": {
+            ".validate": "newData.hasChildren(['nome', 'trofeus', 'desde', 'sinal'])",
+            "nome": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "trofeus": { ".validate": "newData.isNumber() && newData.val() >= 0" }
+          }
+        }
+      }
+    },
+
     "rooms": {
       "$sala": {
         ".read": "auth != null",

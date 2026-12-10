@@ -110,6 +110,13 @@ export function outraPessoa(perfil, evitar = []) {
   return { ...perfil, nome };
 }
 
+/** Um nome qualquer da lista (ranqueada: quem entra quando ninguém aparece na busca). */
+export function nomeAleatorio(evitar = []) {
+  const fora = new Set(evitar);
+  const lista = NOMES.filter(([n]) => !fora.has(n));
+  return lista[Math.floor(Math.random() * lista.length)][0];
+}
+
 /** Frases prontas e emojis do chat (o bot também usa). */
 export const FRASES_CHAT = ["Boa sorte! 🍀", "Boa jogada! 👏", "Ops! 😅", "Vou te pegar! 😈", "Bom jogo! 🤝"];
 export const EMOJIS_CHAT = ["😂", "😡", "😭", "👍", "🔥", "😎", "🤔", "👑"];
@@ -179,7 +186,8 @@ export class BotMesa {
     if (!livres.length || this.cor) return false;
     e.participantes[this.id] = { nome: this.nome, conectado: true, moedas: 0, bot: true, tiro: this.perfil.tiro };
     e.espectadores = e.espectadores.filter((x) => x !== this.id);
-    this.host.sentar(this.id, um(livres));
+    const minha = e.config.ranqueada?.jogadores?.[this.id]?.cor; // ranqueada: o assento sorteado na busca
+    this.host.sentar(this.id, minha && livres.includes(minha) ? minha : um(livres));
     return true;
   }
 
@@ -292,6 +300,7 @@ export class BotMesa {
       else this.falar("Bom jogo! 🤝");
     }
     clearTimeout(this.timerRevanche);
+    if (this.e.config.ranqueada) return; // ranqueada: uma partida só, sem revanche
     this.timerRevanche = setTimeout(() => {
       const h = this.host;
       if (!this.ativo || h.encerrada || h.motor !== m || !this.cor || this.temGenteNaFila()) return;

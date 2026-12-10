@@ -20,6 +20,8 @@ import { ClienteSala } from "./sala/clienteSala.js";
 import { meuId } from "./sala/identidade.js";
 import { PartidaOnline } from "./jogo/partidaOnline.js";
 import { mesasAgora } from "./sala/botsMesa.js";
+import { TelaRanqueada } from "./lobby/telaRanqueada.js";
+import { TEMPO_RANQUEADA, eloDe } from "./perfil/elos.js";
 import { aplicarVisual, moedasAtuais } from "./perfil/perfil.js";
 import { iniciarPerfilUI } from "./ui/telaPerfil.js";
 import { iniciarNuvem } from "./perfil/nuvem.js";
@@ -152,6 +154,7 @@ function montarInicio() {
   $("#modo-local").addEventListener("click", configurarLocal);
   $("#modo-bot").addEventListener("click", configurarBot);
   $("#modo-online").addEventListener("click", abrirLobby);
+  $("#modo-ranqueada").addEventListener("click", () => abrirRanqueada());
   $("#btn-logo").addEventListener("click", voltarInicio);
 
   const mudo = $("#btn-mudo");
@@ -163,7 +166,7 @@ function montarInicio() {
 /* ---------------------------------------------------------------- partida local */
 let partida = null;
 // Só para testes automáticos (index.html?debug): expõe a partida atual no console.
-if (new URLSearchParams(location.search).has("debug")) Object.defineProperty(globalThis, "__chessnr", { get: () => ({ partida }) });
+if (new URLSearchParams(location.search).has("debug")) Object.defineProperty(globalThis, "__chessnr", { get: () => ({ partida, online }) });
 
 function lerVariante(raiz) {
   const v = raiz.querySelector("input[name=variante]:checked")?.value || CONFIG.VARIANTE_PADRAO;
@@ -411,10 +414,131 @@ async function entrarSalaOnline(codigoBruto, intencao = "auto") {
   }
 }
 
+/* ---------------------------------------------------------------- ranqueada */
+let telaRanq = null;
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function abrirRanqueada(o = {}) {
+  tocar("pop");
+  partida?.parar();
+  partida = null;
+  lobby?.fechar();
+  telaRanq ||= new TelaRanqueada({
+    tela: $("#tela-ranqueada"),
+    apelido: apelidoAtual,
+    aoVoltar: voltarInicio,
+    aoAchar: iniciarRanqueada,
+  });
+  mostrarTela("tela-ranqueada");
+  telaRanq.abrir(o);
+}
+
+/** Abre a partida ranqueada do par que a busca achou. true = abriu. */
+async function iniciarRanqueada(par, { variante, eu }) {
+  try {
+    const banco = await obterBanco();
+    if (par.papel === "cliente") await entrarRanqueada(banco, par, variante, eu);
+    else await hospedarRanqueada(banco, par, variante, eu);
+    return true;
+  } catch (e) {
+    console.warn("[ranqueada]", e);
+    toast(`${e.message} Procurando outro adversário…`, "alerta", 4000);
+    return false;
+  }
+}
+
+/** Nível de quem vem da mesa: acompanha o elo de quem procura. */
+function nivelDaMesa(variante, trofeus) {
+  const niveis = niveisDoBot(obterRegras(variante === "tps" ? "classico" : variante)).map((n) => n.id).filter((n) => n !== "mestre");
+  const frac = Math.min(1, eloDe(trofeus).indice / 6);
+  const nivel = niveis[Math.min(niveis.length - 1, Math.round(frac * (niveis.length - 1)))] || "medio";
+  const tiro = ["facil", "medio", "dificil"][Math.min(2, Math.round(frac * 2))];
+  return { nivel, tiro };
+}
+
+/** Host da ranqueada: reserva o código combinado na busca, liga o HostSala e senta na cor sorteada. */
+async function hospedarRanqueada(banco, par, variante, eu) {
+  const adv = par.adv;
+  const corAdv = par.cor === "brancas" ? "pretas" : "brancas";
+  const tempo = TEMPO_RANQUEADA[variante] || "10+0";
+  const config = {
+    nome: "Ranqueada", variante, tempo, privada: true, vagasFila: 0, permiteEspectadores: false,
+    rotacao: CONFIG.ROTACAO, aposta: 0,
+    ranqueada: {
+      jogadores: {
+        [eu.id]: { nome: eu.nome, trofeus: eu.trofeus, seq: eu.seq, cor: par.cor },
+        [adv.id]: { nome: adv.nome, trofeus: adv.trofeus, seq: adv.seq, cor: corAdv },
+      },
+    },
+  };
+  const agora = banco.agora();
+  const resumo = { nome: config.nome, hostName: eu.nome, privada: true, status: "aguardando", aposta: 0, criadaEm: agora, ultimoSinal: agora };
+  let codigo = par.codigo;
+  if (codigo) {
+    const r = await banco.transacao(`rooms/${codigo}`, (atual) => (atual === null ? resumo : undefined));
+    if (!r.confirmada) throw new Error("A sala combinada não abriu.");
+  } else {
+    codigo = await reservarSala(banco, resumo);
+  }
+  const bot = par.bot ? { slot: "rq", id: adv.id, nome: adv.nome, nomeMesa: "Ranqueada", variante, tempo, ate: Infinity, ...nivelDaMesa(variante, eu.trofeus) } : null;
+  const host = new HostSala({ banco, salaId: codigo, config, meuId: eu.id, meuNome: eu.nome, criadaEm: agora, bot });
+  let cliente = null;
+  try {
+    const transporte = await host.iniciar();
+    cliente = new ClienteSala({ transporte, meuId: eu.id, meuNome: eu.nome, saldo: moedasAtuais });
+    await cliente.iniciar();
+    cliente.sentar(par.cor);
+    // Gente de verdade: espera o adversário sentar (a partida começa sozinha quando os dois estão na mesa).
+    const limite = Date.now() + 25000;
+    while (!host.motor && Date.now() < limite) await esperar(250);
+    if (!host.motor) throw new Error(`${adv.nome} não conectou.`);
+  } catch (e) {
+    cliente?.sair();
+    await host.encerrar().catch(() => {});
+    throw e;
+  }
+  abrirSalaRanqueada(cliente, host);
+}
+
+/** Cliente da ranqueada: espera a sala do par abrir, conecta e senta na cor sorteada. */
+async function entrarRanqueada(banco, par, variante, eu) {
+  const limite = Date.now() + 20000;
+  let sala = null;
+  while (Date.now() < limite) {
+    sala = await obterSala(banco, par.codigo).catch(() => null);
+    if (sala?.ativa && sala.jogadores !== undefined) break; // o host já publicou o resumo completo
+    sala = null;
+    await esperar(600);
+  }
+  if (!sala) throw new Error(`${par.adv.nome} não abriu a partida.`);
+  const transporte = await conectarAoHost({ banco, salaId: par.codigo, hostPeerId: sala.hostPeerId, meuId: eu.id });
+  const cliente = new ClienteSala({ transporte, meuId: eu.id, meuNome: eu.nome, saldo: moedasAtuais });
+  try {
+    await cliente.iniciar();
+    cliente.sentar(par.cor);
+  } catch (e) {
+    cliente.sair();
+    throw e;
+  }
+  abrirSalaRanqueada(cliente, null);
+}
+
+function abrirSalaRanqueada(cliente, host) {
+  telaRanq?.fechar();
+  mostrarTela("tela-partida");
+  online = new PartidaOnline({
+    tela: $("#tela-partida"),
+    cliente,
+    host,
+    aoSair: (o = {}) => { online = null; abrirRanqueada({ procurar: Boolean(o.procurar) }); },
+  });
+}
+
 function voltarInicio() {
   partida?.parar();
   partida = null;
   lobby?.fechar();
+  telaRanq?.fechar();
   if (online) { const o = online; online = null; o.aoSair = null; o.sair(); }
   mostrarTela("tela-inicio");
 }
@@ -442,7 +566,7 @@ function ligarVoltarAndroid() {
       else $("#btn-sair")?.click();
       return;
     }
-    if (tela === "tela-lobby") return voltarInicio();
+    if (tela === "tela-lobby" || tela === "tela-ranqueada") return voltarInicio();
     App.minimizeApp();
   });
 }

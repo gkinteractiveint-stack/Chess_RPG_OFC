@@ -15,6 +15,7 @@
  */
 import { ITEM, ITENS, PADRAO, RECOMPENSAS } from "./catalogo.js";
 import { definirEstiloPecas, estiloDoItemPecas } from "../ui/pecas.js";
+import { eloDe, trofeusDaPartida, aplicarTrofeus } from "./elos.js";
 
 const CHAVE = "xadrez.perfil";
 const MAX_HISTORICO = 20;
@@ -49,7 +50,24 @@ function novoPerfil(boasVindas = true) {
     chaves: [],    // partidas online já pagas (não paga duas vezes a mesma)
     apostas: {},   // fichas no pote de uma partida online com aposta: chave → valor
     vitoriasDia: { dia: "", adv: {} }, // vitórias online PAGAS hoje contra cada adversário (anti-farm)
+    ranq: ranqNova(), // ranqueada: troféus, elo e sequência
   };
+}
+
+/** Ranqueada zerada. chaves = partidas já contadas (não conta duas vezes). */
+function ranqNova() {
+  return { trofeus: 0, recorde: 0, seq: 0, seqMelhor: 0, v: 0, d: 0, e: 0, chaves: [], hist: [] };
+}
+
+function ranqValida(r) {
+  const n = ranqNova();
+  if (!r || typeof r !== "object") return n;
+  const int = (x) => Math.max(0, Math.floor(Number(x) || 0));
+  for (const k of ["trofeus", "recorde", "seq", "seqMelhor", "v", "d", "e"]) n[k] = int(r[k]);
+  n.recorde = Math.max(n.recorde, n.trofeus);
+  n.chaves = lista(r.chaves).filter((c) => typeof c === "string").slice(-40);
+  n.hist = lista(r.hist).filter((h) => h && typeof h === "object").slice(0, 15);
+  return n;
 }
 
 /** O banco da nuvem guarda listas como objetos {0:..,1:..} e apaga as vazias. */
@@ -75,6 +93,7 @@ export function normalizarPerfil(bruto) {
     apostas: apostasValidas(bruto.apostas),
     vitoriasDia: vitoriasDiaValidas(bruto.vitoriasDia),
     foto: fotoValida(bruto.foto) ? bruto.foto : "",
+    ranq: ranqValida(bruto.ranq),
   };
 }
 
@@ -179,6 +198,8 @@ export function mesclarPerfis(contaBruta, visitanteBruto) {
     chaves: [...new Set([...a.chaves, ...g.chaves])].slice(-30),
     // limite diário: junta as contagens de hoje dos dois lados (fica com o maior)
     vitoriasDia: juntarVitoriasDia(a.vitoriasDia, g.vitoriasDia),
+    // ranqueada: fica a de mais troféus (não dá para somar elos)
+    ranq: g.ranq.trofeus > a.ranq.trofeus ? g.ranq : a.ranq,
   };
 }
 
@@ -433,6 +454,45 @@ export function registrarPartida(o) {
   salvar();
   const aviso = limitado ? `Você já venceu ${R.VITORIAS_MESMO_ADV_DIA}× ${o.adversario || "este adversário"} hoje: vitórias contra a mesma pessoa voltam a pagar amanhã.` : "";
   return { total, linhas, saldo: perfil.moedas, aviso };
+}
+
+/* ------------------------------------------------------------------ ranqueada */
+
+/** Troféus, elo e sequência da ranqueada (cópia). */
+export function ranqueadaAtual() { return structuredClone(perfil.ranq); }
+
+/**
+ * Conta uma partida ranqueada (uma vez só por chave).
+ * @param {object} o
+ * @param {string} o.chave
+ * @param {"vitoria"|"derrota"|"empate"} o.resultado
+ * @param {boolean} [o.afogamento]
+ * @param {number} [o.trofeusAdversario]
+ * @param {string} [o.adversario]   nome
+ * @param {string} [o.variante]
+ * @returns {{delta:number, antes:number, depois:number, eloAntes:object, eloDepois:object, subiu:boolean, caiu:boolean, seq:number}|null}
+ */
+export function registrarRanqueada(o) {
+  const r = perfil.ranq;
+  if (!o.chave || r.chaves.includes(o.chave)) return null;
+  r.chaves = [...r.chaves, o.chave].slice(-40);
+  const antes = r.trofeus;
+  const bruto = trofeusDaPartida(o.resultado, { afogamento: o.afogamento, meus: antes, adversario: o.trofeusAdversario ?? antes });
+  const depois = aplicarTrofeus(antes, bruto);
+  r.trofeus = depois;
+  r.recorde = Math.max(r.recorde, depois);
+  if (o.resultado === "vitoria") { r.v++; r.seq++; r.seqMelhor = Math.max(r.seqMelhor, r.seq); }
+  else if (o.resultado === "derrota") { r.d++; r.seq = 0; }
+  else { r.e++; r.seq = 0; }
+  const delta = depois - antes;
+  r.hist = [{ data: Date.now(), resultado: o.resultado, delta, adversario: o.adversario || "", variante: o.variante || "", afogamento: Boolean(o.afogamento) }, ...r.hist].slice(0, 15);
+  salvar();
+  const eloAntes = eloDe(antes), eloDepois = eloDe(depois);
+  return {
+    delta, antes, depois, eloAntes, eloDepois, seq: r.seq,
+    protegido: delta > bruto, // o piso do elo segurou a queda
+    subiu: eloDepois.min > eloAntes.min, caiu: eloDepois.min < eloAntes.min,
+  };
 }
 
 /** Partida online curta demais: não conta nas estatísticas, não paga, devolve o pote. */

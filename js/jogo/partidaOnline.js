@@ -41,9 +41,10 @@ import { MaoClashing, animarRodada, abrirRegrasClashing } from "../ui/clashingUI
 import { Tiroteio } from "../ui/tiroteio.js";
 import {
   registrarPartida, contarBatalhas, avatarHtml, aoMudarPerfil, moedasAtuais,
-  reservarAposta, apostaFeita, resolverAposta, partidaCurta,
+  reservarAposta, apostaFeita, resolverAposta, partidaCurta, registrarRanqueada,
 } from "../perfil/perfil.js";
 import { htmlRecompensa, animarRecompensa } from "../ui/telaPerfil.js";
+import { htmlFimRanqueada } from "../ui/ranqueadaUI.js";
 import { precarregarMusica, tocarMusicaTabuleiro, pararMusicaTabuleiro } from "../ui/musica.js";
 import { ChatMesa } from "../ui/chatMesa.js";
 
@@ -259,7 +260,7 @@ export class PartidaOnline {
     const est = this.estadoRegras();
     const nLances = p?.lances?.length || 0;
     // Perfil: só paga moedas de uma partida que eu estava jogando (não de uma que já terminou quando entrei).
-    if (p && !p.resultado && this.cliente.minhaCor) this.jogueiEsta = this.cliente.minhaCor;
+    if (p && !p.resultado && this.cliente.minhaCor) this.jogueiEsta = this.ranqJoguei = this.cliente.minhaCor;
     if (this.lutando && this.tratarRPG(est)) return; // a tela da batalha/tiroteio está no comando
     if (this.animandoClash) return; // Clashing: a rodada está passando na tela; redesenha no fim
     const extras = this.regras.extras?.(est) || null;
@@ -607,7 +608,7 @@ export class PartidaOnline {
     const sentaDireto = (!e.mesa.brancas || !e.mesa.pretas) && !e.fila.length && !e.chamada;
     const bf = $("#btn-fila", this.tela);
     const cheia = !naFila && e.fila.length >= vagas;
-    bf.hidden = Boolean(minha) || (!naFila && sentaDireto);
+    bf.hidden = Boolean(minha) || (!naFila && sentaDireto) || Boolean(e.config.ranqueada);
     const bloqueado = !naFila && (cheia || semFichas);
     bf.disabled = bloqueado;
     bf.classList.toggle("primario", !bloqueado && !naFila);
@@ -630,8 +631,9 @@ export class PartidaOnline {
     const mostrar = (id, sim) => { $(id, this.tela).hidden = !sim; };
     mostrar("#btn-empate", minha && emJogo);
     mostrar("#btn-desistir", minha && emJogo);
-    mostrar("#btn-revanche", minha && p?.resultado && e.mesa.brancas && e.mesa.pretas && !e.fila.length);
-    mostrar("#btn-levantar", minha && !emJogo);
+    const rq = Boolean(e.config.ranqueada);
+    mostrar("#btn-revanche", !rq && minha && p?.resultado && e.mesa.brancas && e.mesa.pretas && !e.fila.length);
+    mostrar("#btn-levantar", !rq && minha && !emJogo);
     mostrar("#btn-girar", !minha);
     const empate = $("#btn-empate", this.tela);
     empate.disabled = e.propostaEmpate === minha;
@@ -640,7 +642,7 @@ export class PartidaOnline {
     const pedi = e.revanche?.includes(this.cliente.meuId);
     rev.disabled = pedi;
     rev.lastChild.textContent = pedi ? " Aguardando…" : " Revanche";
-    $("#btn-sair-texto", this.tela).textContent = this.host ? "Encerrar sala" : "Sair da sala";
+    $("#btn-sair-texto", this.tela).textContent = rq ? "Sair" : this.host ? "Encerrar sala" : "Sair da sala";
   }
 
   /** Frase do menu de pausa: quem está jogando precisa saber que o tempo corre. */
@@ -730,8 +732,41 @@ export class PartidaOnline {
       const r = resolverAposta(chaveAp, resultado, res.tipo, lances);
       if (r) html = htmlRecompensa(r);
     }
+    if (minha && this.ranqueada) {
+      // Ranqueada: partida curta vale troféus igual (desistir logo de cara é derrota); só as moedas ficam de fora.
+      const trofeus = this.pagarRanqueada(p, res, minha);
+      // afogamento na ranqueada tem lado: quem afogou o outro ganha (+19), o afogado perde (−19)
+      const afogou = res.tipo === "afogamento" ? this.regras.vezDe(this.estadoRegras()) !== minha : null;
+      const v = afogou ?? venci, d = afogou === null ? perdi : !afogou;
+      this.pagamento = { chave, html: trofeus + (anulada ? "" : html), minha, venci: v, perdi: d, anulada: false };
+      return this.pagamento;
+    }
     this.pagamento = { chave, html, minha, venci: venci && !anulada, perdi: perdi && !anulada, anulada };
     return this.pagamento;
+  }
+
+  /** Ranqueada: troféus da partida (uma vez por partida; afogamento vale menos). */
+  get ranqueada() { return this.estado?.config?.ranqueada || null; }
+
+  pagarRanqueada(p, res, minha) {
+    const rq = this.ranqueada;
+    const eu = this.cliente.meuId;
+    if (!rq?.jogadores?.[eu] || res.tipo === "cancelada") return "";
+    if (this.ranqJoguei !== minha) return this.ranqResultado ? htmlFimRanqueada(this.ranqResultado) : "";
+    const outra = minha === "brancas" ? "pretas" : "brancas";
+    let resultado = res.vencedor === minha ? "vitoria" : res.vencedor ? "derrota" : "empate";
+    const afogamento = res.tipo === "afogamento";
+    // Afogamento: quem ficou sem lance (a vez era dele) perde 19; quem afogou ganha 19.
+    if (afogamento) resultado = this.regras.vezDe(this.estadoRegras()) === minha ? "derrota" : "vitoria";
+    const advId = Object.keys(rq.jogadores).find((id) => id !== eu);
+    const adv = rq.jogadores[advId] || {};
+    const r = registrarRanqueada({
+      chave: `ranq:${this.estado.hostId}:${hashTexto(p.tabuleiro)}:${res.tipo}`,
+      resultado, afogamento, trofeusAdversario: adv.trofeus, adversario: adv.nome || nomeDe(this.estado, this.estado.mesa[outra]),
+      variante: this.estado.config.variante,
+    });
+    if (r) this.ranqResultado = r;
+    return htmlFimRanqueada(r || this.ranqResultado);
   }
 
   async verificarFim() {
@@ -756,7 +791,10 @@ export class PartidaOnline {
     const frase = anulada ? "Partida anulada: curta demais" : venci ? "Você venceu!" : perdi ? "Não foi desta vez…" : res.vencedor ? `${nomeV} venceu!` : "Ninguém perdeu hoje.";
     const botoes = [{ texto: "Fechar", valor: "fechar", classe: "secundario" }];
     const gira = e.fila.length > 0;
-    if (this.cliente.minhaCor && e.mesa.brancas && e.mesa.pretas && !gira) botoes.push({ texto: "⚔ Revanche", valor: "revanche", classe: "primario" });
+    if (this.ranqueada) {
+      botoes[0].texto = "Sair";
+      botoes.push({ texto: "🏆 Jogar de novo", valor: "ranqueada", classe: "primario" });
+    } else if (this.cliente.minhaCor && e.mesa.brancas && e.mesa.pretas && !gira) botoes.push({ texto: "⚔ Revanche", valor: "revanche", classe: "primario" });
     this.fecharJanelaFim();
     const ctrl = new AbortController();
     this.janelaFim = ctrl;
@@ -774,6 +812,10 @@ export class PartidaOnline {
     });
     if (this.janelaFim === ctrl) this.janelaFim = null;
     if (escolha === "revanche") this.cliente.pedirRevanche();
+    if (this.ranqueada && !this.fechada && this.janelaFim === null && !ctrl.signal.aborted) {
+      this.procurarDeNovo = escolha === "ranqueada";
+      this.sair();
+    }
   }
 
   /**
@@ -889,9 +931,11 @@ export class PartidaOnline {
       catch { toast(`Código da sala: ${this.estado.salaId}`, "info", 6000); }
     });
     on("#btn-sair", async () => {
+      const emJogo = Boolean(this.cliente.minhaCor && this.partida && !this.partida.resultado);
+      if (this.ranqueada && !emJogo) { this.sair(); return; }
       const ok = await abrirModal({
-        titulo: this.host ? "Encerrar a sala?" : "Sair da sala?",
-        conteudo: this.host
+        titulo: this.ranqueada ? "Sair da ranqueada?" : this.host ? "Encerrar a sala?" : "Sair da sala?",
+        conteudo: this.ranqueada ? "<p>Sair no meio é <strong>derrota</strong>: você perde os troféus da partida.</p>" : this.host
           ? "<p>Você é o host: sair <strong>encerra a sala para todos</strong>. (A migração automática de host chega na Etapa 4.)</p>"
           : `<p>Se estiver jogando, você perde a partida por abandono${this.estado?.aposta && this.cliente.minhaCor && this.partida && !this.partida.resultado && !partidaCurta(this.partida.lances?.length || 0, "abandono") ? " <strong>e as fichas apostadas</strong>" : ""}.</p>`,
         botoes: [{ texto: "Ficar", valor: false, classe: "secundario" }, { texto: this.host ? "Encerrar" : "Sair", valor: true, classe: "perigo" }],
@@ -904,12 +948,14 @@ export class PartidaOnline {
 
   async conexaoPerdida() {
     if (this.fechada) return;
+    // Ranqueada já decidida: o outro saiu depois do fim, nada a avisar (a janela do resultado segue aberta).
+    if (this.ranqueada && this.partida?.resultado) return;
     this.resolverApostaAoSair();
     this.parar();
     await abrirModal({
       titulo: "Conexão perdida",
       conteudo: "<p>A conexão com o host caiu ou a sala foi encerrada.</p><p class='fim-motivo'>(Reconexão e migração automática de host chegam na Etapa 4.)</p>",
-      botoes: [{ texto: "Voltar ao lobby", valor: true, classe: "primario" }],
+      botoes: [{ texto: this.ranqueada ? "Voltar" : "Voltar ao lobby", valor: true, classe: "primario" }],
       fechavel: false,
     });
     this.aoSair?.();
@@ -967,12 +1013,20 @@ export class PartidaOnline {
     resolverAposta(chaveAposta(e), "derrota", "abandono", p.lances?.length || 0);
   }
 
+  /** Ranqueada: sair no meio da partida conta como derrota (o host também dá abandono). */
+  ranqueadaAoSair() {
+    const p = this.partida, minha = this.cliente.minhaCor;
+    if (!this.ranqueada || !p || p.resultado || !minha) return;
+    this.pagarRanqueada(p, { tipo: "abandono", vencedor: corOposta(minha) }, minha);
+  }
+
   async sair() {
+    this.ranqueadaAoSair();
     this.resolverApostaAoSair();
     this.parar();
     this.cliente.sair();
     if (this.host) await this.host.encerrar();
-    this.aoSair?.();
+    this.aoSair?.({ procurar: Boolean(this.procurarDeNovo) });
   }
 }
 

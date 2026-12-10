@@ -18,6 +18,10 @@ import { cenaHtml } from "./cenas.js";
 import { modoGraficos, definirModoGraficos } from "./desempenho.js";
 import { tocar } from "./som.js";
 import { toast } from "./toast.js";
+import { cartaoElo, escadaElos, linhaHistRanq } from "./ranqueadaUI.js";
+import { obterRegras } from "../regras/index.js";
+
+const nomeModo = (id) => { try { return obterRegras(id).info.nome; } catch { return id || ""; } };
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -144,6 +148,19 @@ class PainelPerfil {
       </section>
 
       <section class="perfil-nuvem"></section>
+
+      <section class="perfil-caixa perfil-ranq">
+        <h3>🏆 Ranqueada</h3>
+        ${cartaoElo(p.ranq)}
+        <div class="perfil-ranq-numeros">
+          <div><b>${p.ranq.v}</b><small>Vitórias</small></div>
+          <div><b>${p.ranq.d}</b><small>Derrotas</small></div>
+          <div><b>${p.ranq.e}</b><small>Empates</small></div>
+          <div><b>🏅 ${p.ranq.recorde}</b><small>Recorde</small></div>
+        </div>
+        ${p.ranq.hist.length ? `<ul class="hist-ranq-lista">${p.ranq.hist.slice(0, 5).map((h) => linhaHistRanq(h, nomeModo)).join("")}</ul>` : `<p class="perfil-dica">Nenhuma ranqueada ainda: procure uma partida no card 🏆 Ranqueada da tela inicial.</p>`}
+        <details class="ranq-escada"><summary>Ver todos os elos</summary>${escadaElos(p.ranq.trofeus)}</details>
+      </section>
 
       <section class="perfil-grade">
         <div class="stat destaque"><div class="anel-caixa"><i class="anel" style="--p:${taxa}"></i><b>${taxa}%</b></div><span>de vitórias</span></div>

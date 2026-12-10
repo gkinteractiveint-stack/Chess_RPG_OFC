@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/estilo.css?v=20261209i" />
+  <link rel="stylesheet" href="css/estilo.css?v=20261210a" />
 </head>
 <body>
   <!-- ============ INTRO (vídeo do estúdio) — toca ao abrir o app/site ============ -->
@@ -84,9 +84,20 @@
             <p>Crie uma sala ou entre por código. Fila de espera, espectadores e rotação automática.</p>
             <span class="botao primario">Ver salas</span>
           </button>
+
+          <button class="modo modo-ranqueada" id="modo-ranqueada">
+            <span class="selo">Novo!</span>
+            <img class="modo-capa" src="assets/cards/partida-ranqueada.webp" alt="Troféu entre um cavalo e uma torre sobre o tabuleiro" width="800" height="400" draggable="false" style="width:100%;height:auto" />
+            <h2>Ranqueada 🏆</h2>
+            <p>Suba de elo ganhando troféus. Procure partida e jogue contra alguém do seu nível.</p>
+            <span class="botao primario">Procurar partida</span>
+          </button>
         </div>
       </div>
     </section>
+
+    <!-- ============ RANQUEADA ============ -->
+    <section id="tela-ranqueada" class="tela"></section>
 
     <!-- ============ LOBBY ONLINE ============ -->
     <section id="tela-lobby" class="tela">

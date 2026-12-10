@@ -92,6 +92,9 @@ export class HostSala {
 
   get aposta() { return this.estado.config.aposta || 0; }
 
+  /** Ranqueada: { jogadores: { id: { nome, trofeus, seq, cor } } } — só esses dois jogam aqui. */
+  get ranqueada() { return this.estado.config.ranqueada || null; }
+
   /** Sala com aposta: só senta quem tem as fichas (o que o aparelho dela declarou). */
   temFichas(id) {
     return !this.aposta || (this.estado.participantes[id]?.moedas ?? 0) >= this.aposta;
@@ -221,6 +224,15 @@ export class HostSala {
 
       case MSG.SENTAR: {
         if (cor) return; // já está sentado
+        if (this.ranqueada) {
+          // Ranqueada: cada um no assento que a busca sorteou; mais ninguém senta.
+          const meu = this.ranqueada.jogadores?.[id]?.cor;
+          if (!meu || e.mesa[meu]) return;
+          this.sentar(id, meu);
+          this.talvezIniciarPartida();
+          this.publicar();
+          break;
+        }
         if (!this.temFichas(id)) { this.avisoFichas(id); return; }
         if (e.chamada?.id === id) { this.aceitarChamada(id); this.publicar(); break; } // = aceitar a chamada
         // Com gente esperando, a vez é da fila: ninguém fura.
@@ -238,7 +250,7 @@ export class HostSala {
       }
 
       case MSG.LEVANTAR:
-        if (!cor || this.partidaEmAndamento()) return;
+        if (!cor || this.partidaEmAndamento() || this.ranqueada) return;
         e.mesa[cor] = null;
         e.revanche = [];
         this.sentadoEm.delete(id);
@@ -248,7 +260,7 @@ export class HostSala {
         break;
 
       case MSG.ENTRAR_FILA: {
-        if (cor || e.fila.includes(id)) return;
+        if (cor || e.fila.includes(id) || this.ranqueada) return;
         if (!this.temFichas(id)) { this.avisoFichas(id); return; }
         // Assento livre e ninguém esperando: fila de um só não faz sentido — senta direto.
         const livre = this.assentoLivre();
@@ -385,6 +397,7 @@ export class HostSala {
   /** Pedido de revanche (de gente ou do bot): os dois pediram → nova partida, cores invertidas. */
   pedirRevanche(id) {
     const e = this.estado;
+    if (this.ranqueada) return; // ranqueada é uma partida só: a próxima vem de outra busca
     if (!corDe(e, id) || !this.motor?.resultado || e.fila.length) return;
     if (!e.revanche.includes(id)) e.revanche.push(id);
     if (e.mesa.brancas && e.mesa.pretas && e.revanche.includes(e.mesa.brancas) && e.revanche.includes(e.mesa.pretas)) {
@@ -406,6 +419,11 @@ export class HostSala {
       antiga.idParticipante = null; // a mesma pessoa reconectou: vale a conexão nova
       antiga.fechar();
     }
+    if (this.ranqueada && !this.ranqueada.jogadores?.[id]) {
+      t.enviar({ tipo: MSG.RECUSADO, motivo: "Esta é uma partida ranqueada" });
+      setTimeout(() => t.fechar(), 300);
+      return;
+    }
     const voltando = Boolean(corDe(e, id) || e.espectadores.includes(id) || e.fila.includes(id));
     // Sem espectadores, quem chega precisa de um lugar: assento livre ou vaga na fila.
     const semLugar = e.mesa.brancas && e.mesa.pretas && e.fila.length >= this.vagasFila;
@@ -419,7 +437,7 @@ export class HostSala {
     e.participantes[id] = { nome: limparTexto(m.nome) || "Anônimo", conectado: true, moedas: Math.max(0, Math.floor(Number(m.moedas) || 0)) };
     if (!voltando) {
       // Sala sem espectadores: quem chega vai direto para a fila.
-      if (!e.config.permiteEspectadores && e.fila.length < this.vagasFila) e.fila.push(id);
+      if (!e.config.permiteEspectadores && !this.ranqueada && e.fila.length < this.vagasFila) e.fila.push(id);
       else e.espectadores.push(id);
     }
     this.chamarProximo();
@@ -461,7 +479,7 @@ export class HostSala {
    */
   chamarProximo() {
     const e = this.estado;
-    if (e.chamada || this.rotacaoPendente || this.encerrada) return;
+    if (e.chamada || this.rotacaoPendente || this.encerrada || this.ranqueada) return; // ranqueada: sem fila
     // Partida acabou mas o fim ainda não foi processado (ex.: abandono): o giro decide primeiro.
     if (this.motor?.resultado && this.fimTratadoDe !== this.motor) return;
     const cor = this.assentoLivre();
