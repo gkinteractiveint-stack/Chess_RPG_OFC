@@ -2676,8 +2676,6 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .ranq-escolha { display: flex; flex-direction: column; gap: 14px; }
 .ranq-procurar { font-size: 20px; padding: 16px; animation: rq-pulso 2.2s ease-in-out infinite; }
 @keyframes rq-pulso { 50% { box-shadow: 0 0 0 8px rgba(255, 209, 102, .15), var(--sombra); } }
-.ranq-regras { margin: 0; text-align: center; color: var(--texto-2); font-size: 13px; line-height: 1.6; }
-.ranq-regras b { color: var(--texto); }
 
 /* Cartão do elo (tela e perfil) */
 .cartao-elo {
@@ -2697,13 +2695,6 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .elo-seq { font-weight: 800; color: #ffb36b; font-size: 13px; }
 
 /* Escada de elos */
-.ranq-escada summary { cursor: pointer; color: var(--texto-2); font-weight: 800; text-align: center; }
-.escada-elos { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
-.escada-elos li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--painel); border: 1px solid var(--borda); opacity: .6; }
-.escada-elos li span { font-weight: 800; font-size: 13px; flex: 1; }
-.escada-elos li small { color: var(--texto-2); font-weight: 700; }
-.escada-elos li.passou { opacity: .85; }
-.escada-elos li.atual { opacity: 1; border-color: var(--elo); box-shadow: 0 0 0 2px color-mix(in srgb, var(--elo) 40%, transparent); }
 
 /* Procurando */
 .ranq-busca { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 0; text-align: center; }
@@ -2760,3 +2751,61 @@ html.tab-com-imagem .tabuleiro.tab-grande .casa.escura { background: linear-grad
 .hist-ranq small { color: var(--texto-2); }
 .hist-ranq.vitoria b, .hist-ranq.empate b { color: #6be38f; }
 .hist-ranq.derrota b { color: #ff7a7a; }
+
+/* ---------- Ranqueada: janela "Todos os elos" (cards de arrastar) ---------- */
+.ranq-ver-elos {
+  display: block; margin: 4px auto 0; padding: 10px 18px; border-radius: 999px; cursor: pointer;
+  font: inherit; font-weight: 800; color: var(--texto); background: rgba(255,255,255,.06); border: 1px solid var(--borda);
+  transition: transform .15s, background .15s;
+}
+.ranq-ver-elos:hover { background: rgba(255,255,255,.12); transform: translateY(-1px); }
+.modal.modal-elos { width: min(560px, 100%); padding: 22px 0 18px; overflow: hidden; text-align: center; }
+.modal-elos .modal-botoes { justify-content: center; padding: 0 22px; margin-top: 12px; }
+.elos-titulo { font-family: var(--fonte-titulo); margin: 0 0 6px; font-size: 24px; }
+.elos-carrossel { position: relative; }
+.elos-trilho {
+  display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 18px calc(50% - 115px) 14px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; cursor: grab; user-select: none;
+}
+.elos-trilho::-webkit-scrollbar { display: none; }
+.elos-trilho.arrastando { scroll-snap-type: none; cursor: grabbing; }
+.elo-card {
+  position: relative; flex: 0 0 230px; scroll-snap-align: center; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 14px 16px; border-radius: 22px;
+  background: linear-gradient(170deg, color-mix(in srgb, var(--elo2) 45%, #1a1f3c), #141832 70%);
+  border: 2px solid color-mix(in srgb, var(--elo) 55%, transparent);
+  box-shadow: 0 12px 30px rgba(0,0,0,.45);
+  transform: scale(.86); opacity: .45; transition: transform .25s var(--mola), opacity .25s;
+}
+.elo-card.foco { transform: scale(1); opacity: 1; box-shadow: 0 14px 36px rgba(0,0,0,.5), 0 0 26px color-mix(in srgb, var(--elo) 35%, transparent); }
+.elo-card .emblema-elo { flex-shrink: 0; filter: drop-shadow(0 8px 14px rgba(0,0,0,.5)); position: relative; }
+.elo-card.foco .emblema-elo { animation: elo-flutua 3s ease-in-out infinite; }
+@keyframes elo-flutua { 50% { transform: translateY(-6px); } }
+.elo-card.bloqueado .emblema-elo { filter: saturate(.8) brightness(.85) drop-shadow(0 8px 14px rgba(0,0,0,.5)); }
+.elo-card-brilho {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 50% 22%, color-mix(in srgb, var(--elo) 38%, transparent), transparent 55%);
+}
+.elo-card h3 { position: relative; margin: 2px 0 0; font-family: var(--fonte-titulo); font-size: 26px; color: color-mix(in srgb, var(--elo) 70%, #fff); text-shadow: 0 2px 0 rgba(0,0,0,.4); }
+.elo-faixa { position: relative; margin: 0; font-weight: 800; color: var(--texto-2); }
+.elo-divs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; margin-top: 4px; }
+.elo-divs span { display: flex; flex-direction: column; padding: 5px 0; border-radius: 10px; background: rgba(0,0,0,.25); font-size: 11px; color: var(--texto-2); font-weight: 700; }
+.elo-divs span b { font-size: 14px; color: var(--texto); }
+.elo-divs.unica { grid-template-columns: 1fr; }
+.elo-divs.unica span { font-size: 13px; padding: 8px 0; }
+.elo-card em { position: relative; margin-top: 6px; font-style: normal; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; }
+.elo-voce { background: var(--elo); color: #1a1205; box-shadow: 0 0 14px color-mix(in srgb, var(--elo) 60%, transparent); }
+.elo-passou { background: rgba(107,227,143,.15); color: #6be38f; }
+.elo-falta { background: rgba(255,255,255,.07); color: var(--texto-2); }
+.elos-seta {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 38px; height: 38px; border-radius: 50%;
+  border: 1px solid var(--borda); background: rgba(20,24,50,.85); color: var(--texto); font-size: 24px; line-height: 1; cursor: pointer;
+}
+.elos-seta.ant { left: 8px; }
+.elos-seta.prox { right: 8px; }
+.elos-seta { top: 96px; transform: none; }
+@media (hover: none) { .elos-seta { display: none; } }
+.elos-pontos { display: flex; justify-content: center; gap: 7px; margin-top: 4px; }
+.elos-pontos i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.2); cursor: pointer; transition: all .2s; }
+.elos-pontos i.ativo { width: 22px; border-radius: 99px; background: var(--elo); }
+.elos-dica { margin: 8px 0 0; color: var(--texto-2); font-size: 12px; }

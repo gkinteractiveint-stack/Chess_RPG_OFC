@@ -490,7 +490,6 @@ export function registrarRanqueada(o) {
   const eloAntes = eloDe(antes), eloDepois = eloDe(depois);
   return {
     delta, antes, depois, eloAntes, eloDepois, seq: r.seq,
-    protegido: delta > bruto, // o piso do elo segurou a queda
     subiu: eloDepois.min > eloAntes.min, caiu: eloDepois.min < eloAntes.min,
   };
 }

@@ -1,7 +1,7 @@
 /**
  * Testes da ranqueada: elos e troféus, busca de partida (pareia dois, ninguém
  * pareado duas vezes, cancelar, jogador da mesa quando ninguém aparece),
- * troféus no perfil (uma vez só, piso do elo) e a sala ranqueada no host.
+ * troféus no perfil (uma vez só, com rebaixamento) e a sala ranqueada no host.
  * Rodar: node testes/ranqueada.teste.js
  */
 import assert from "node:assert/strict";
@@ -26,7 +26,6 @@ const espera = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.equal(eloDe(3300).nome, "Grão-Mestre");
   assert.equal(eloDe(9999).nome, "Desafiante");
   assert.equal(eloDe(9999).proximo, null);
-  assert.equal(eloDe(450).piso, 400);
   assert.equal(ELOS.map((e) => e.nome).slice(0, 4).join(","), "Ferro,Bronze,Prata,Ouro");
   assert.deepEqual(MODOS_RANQUEADA, ["classico", "gigante", "tps", "clashing"]);
 
@@ -39,8 +38,8 @@ const espera = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   const perdeMenos = trofeusDaPartida("derrota", { meus: 500, adversario: 900 });
   assert.ok(perdeMais <= -29 && perdeMais >= -32 && perdeMenos >= -27 && perdeMenos <= -24, `${perdeMais} ${perdeMenos}`);
 
-  // piso: chegou no Bronze, não cai para Ferro; dentro do elo cai de divisão
-  assert.equal(aplicarTrofeus(410, -28), 400);
+  // rebaixamento: perdeu abaixo do começo do elo, cai de elo (nunca abaixo de 0)
+  assert.equal(aplicarTrofeus(410, -28), 382);
   assert.equal(aplicarTrofeus(520, -28), 492);
   assert.equal(aplicarTrofeus(0, -28), 0);
 
@@ -50,7 +49,7 @@ const espera = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.ok(!combinam(a, c, 0), "sequência diferente espera um pouco");
   assert.ok(combinam(a, c, 8000));
   assert.ok(!combinam(a, d, 60000), "Bronze × Ouro nunca");
-  console.log("✔ elos, troféus, piso e combinação");
+  console.log("✔ elos, troféus, rebaixamento e combinação");
 }
 
 /* ---------------------------------------------------------- banco em memória */
@@ -174,8 +173,9 @@ const buscar = (banco, eu, o = {}) => new Promise((resolver) => {
   assert.equal(q.seq, 13);
   assert.equal(eloDe(q.trofeus).elo.id, "bronze");
   r = registrarRanqueada({ chave: "d1", resultado: "derrota" });
-  assert.equal(r.depois, 400, "piso do Bronze");
-  assert.ok(r.protegido);
+  assert.equal(r.depois, 385, "Bronze → Ferro: rebaixado");
+  assert.ok(r.caiu);
+  assert.equal(r.eloDepois.nome, "Ferro I");
   q = ranqueadaAtual();
   assert.equal(q.seq, 0);
   assert.equal(q.v, 14);
@@ -184,7 +184,7 @@ const buscar = (banco, eu, o = {}) => new Promise((resolver) => {
   assert.equal(normalizarPerfil({ v: 1 }).ranq.trofeus, 0);
   const m = mesclarPerfis({ v: 1, ranq: { trofeus: 900 } }, { v: 1, ranq: { trofeus: 300 } });
   assert.equal(m.ranq.trofeus, 900);
-  console.log("✔ perfil: troféus, uma vez por partida, piso e sequência");
+  console.log("✔ perfil: troféus, uma vez por partida, rebaixamento e sequência");
 }
 
 /* ---------------------------------------------------------- sala ranqueada */

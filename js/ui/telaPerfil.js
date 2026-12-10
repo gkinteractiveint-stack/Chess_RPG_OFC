@@ -18,7 +18,7 @@ import { cenaHtml } from "./cenas.js";
 import { modoGraficos, definirModoGraficos } from "./desempenho.js";
 import { tocar } from "./som.js";
 import { toast } from "./toast.js";
-import { cartaoElo, escadaElos, linhaHistRanq } from "./ranqueadaUI.js";
+import { cartaoElo, abrirElos, linhaHistRanq } from "./ranqueadaUI.js";
 import { obterRegras } from "../regras/index.js";
 
 const nomeModo = (id) => { try { return obterRegras(id).info.nome; } catch { return id || ""; } };
@@ -159,7 +159,7 @@ class PainelPerfil {
           <div><b>🏅 ${p.ranq.recorde}</b><small>Recorde</small></div>
         </div>
         ${p.ranq.hist.length ? `<ul class="hist-ranq-lista">${p.ranq.hist.slice(0, 5).map((h) => linhaHistRanq(h, nomeModo)).join("")}</ul>` : `<p class="perfil-dica">Nenhuma ranqueada ainda: procure uma partida no card 🏆 Ranqueada da tela inicial.</p>`}
-        <details class="ranq-escada"><summary>Ver todos os elos</summary>${escadaElos(p.ranq.trofeus)}</details>
+        <button class="ranq-ver-elos" type="button">🏆 Ver todos os elos</button>
       </section>
 
       <section class="perfil-grade">
@@ -213,6 +213,7 @@ class PainelPerfil {
     $(".perfil-nome h2", this.corpo).textContent = lerApelido() || "Jogador";
     $(".perfil-avatar", this.corpo).onclick = () => { this.cat = "avatar"; this.trocar("loja"); };
     $(".perfil-titulo", this.corpo).onclick = () => { this.cat = "titulo"; this.trocar("loja"); };
+    $(".ranq-ver-elos", this.corpo).onclick = () => { tocar("pop"); abrirElos(obterPerfil().ranq.trofeus); };
     $("[data-ir=loja]", this.corpo).onclick = () => { tocar("pop"); this.trocar("loja"); };
     this.corpo.querySelectorAll("input[name=graficos]").forEach((r) => {
       r.onchange = () => { tocar("pop"); definirModoGraficos(r.value); };

@@ -4,8 +4,7 @@
  *
  *   Ferro, Bronze, Prata, Ouro, Platina, Esmeralda e Diamante têm 4 divisões
  *   (IV → I), 100 troféus cada. Depois vêm Mestre, Grão-Mestre e Desafiante.
- *   Chegou num elo, não cai mais dele (o piso é o começo do elo), como as
- *   arenas do Clash Royale. As divisões dentro do elo dá para perder.
+ *   Perdeu troféus abaixo do começo do elo? Cai de elo (rebaixamento).
  *
  * Troféus por partida (pedido do jogo):
  *   vitória +30 · vitória por afogamento +19
@@ -45,7 +44,7 @@ export const ELOS = [
 /**
  * Onde está quem tem `trofeus`:
  * { indice, elo, nome ("Prata II"), divisao ("II"|""), min, proximo (troféus do
- *   próximo degrau, ou null no topo), progresso 0..1, piso (não cai abaixo) }
+ *   próximo degrau, ou null no topo), progresso 0..1 }
  */
 export function eloDe(trofeus) {
   const t = Math.max(0, Math.floor(Number(trofeus) || 0));
@@ -60,7 +59,7 @@ export function eloDe(trofeus) {
     proximo = min + DIVISAO;
   }
   const progresso = proximo === null ? 1 : (t - min) / (proximo - min);
-  return { indice: i, elo, nome: divisao ? `${elo.nome} ${divisao}` : elo.nome, divisao, min, proximo, progresso, piso: elo.min, trofeus: t };
+  return { indice: i, elo, nome: divisao ? `${elo.nome} ${divisao}` : elo.nome, divisao, min, proximo, progresso, trofeus: t };
 }
 
 /**
@@ -79,10 +78,10 @@ export function trofeusDaPartida(resultado, { afogamento = false, meus = 0, adve
   return 12;
 }
 
-/** Aplica a variação respeitando o piso do elo (como as arenas do Clash Royale). */
+/** Aplica a variação (nunca abaixo de 0; cair de elo é possível). */
 export function aplicarTrofeus(trofeus, delta) {
   const atual = Math.max(0, Math.floor(Number(trofeus) || 0));
-  return Math.max(eloDe(atual).piso, atual + delta);
+  return Math.max(0, atual + delta);
 }
 
 /** Faixa da sequência de vitórias (para juntar gente "no mesmo embalo"). */

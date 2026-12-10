@@ -8,7 +8,7 @@
 import { MODOS_RANQUEADA, eloDe, emblemaSvg } from "../perfil/elos.js";
 import { ranqueadaAtual, aoMudarPerfil } from "../perfil/perfil.js";
 import { seletorVariante, ativarSeletorVariante } from "../ui/seletorVariante.js";
-import { cartaoElo, escadaElos } from "../ui/ranqueadaUI.js";
+import { cartaoElo, abrirElos } from "../ui/ranqueadaUI.js";
 import { BuscaRanqueada } from "./buscaRanqueada.js";
 import { nomeAleatorio } from "../sala/botsMesa.js";
 import { obterBanco } from "../rede/banco.js";
@@ -63,16 +63,15 @@ export class TelaRanqueada {
         <div class="ranq-escolha">
           ${seletorVariante("ranqueada", MODOS_RANQUEADA.includes(salvo) ? salvo : MODOS_RANQUEADA[0], MODOS_RANQUEADA)}
           <button class="botao primario ranq-procurar" type="button">⚔ Procurar partida</button>
-          <p class="ranq-regras">Vitória <b>+30</b> · afogamento <b>+19</b> / <b>−19</b> · derrota <b>≈ −28</b> · empate <b>+12</b>.<br>
-            Chegou num elo, não cai mais dele. 10 minutos para cada um.</p>
         </div>
         <div class="ranq-busca" hidden></div>
-        <details class="ranq-escada"><summary>Ver todos os elos</summary><div></div></details>
+        <button class="ranq-ver-elos" type="button">🏆 Ver todos os elos</button>
       </div>`;
     ativarSeletorVariante(this.tela);
     this.desenharElo();
     this.tela.querySelector(".ranq-voltar").onclick = () => { tocar("pop"); this.fechar(); this.aoVoltar(); };
     this.tela.querySelector(".ranq-procurar").onclick = () => this.procurar();
+    this.tela.querySelector(".ranq-ver-elos").onclick = () => { tocar("pop"); abrirElos(ranqueadaAtual().trofeus); };
     this.tela.querySelector(".ranq-escolha").addEventListener("change", () => armazenamento.gravar(CHAVE_MODO, this.variante));
     if (procurar) this.procurar();
   }
@@ -82,7 +81,6 @@ export class TelaRanqueada {
     const caixa = this.tela.querySelector(".ranq-elo");
     if (!caixa) return;
     caixa.innerHTML = cartaoElo(r);
-    this.tela.querySelector(".ranq-escada > div").innerHTML = escadaElos(r.trofeus);
   }
 
   /** Começa (ou recomeça) a procurar. */
