@@ -10,7 +10,7 @@
  * `par` no próprio ticket e entra. A transação garante que ninguém é pareado
  * duas vezes.
  *
- * Ninguém fica sem partida: se em ~12–20 s não aparecer ninguém, entra um
+ * Ninguém fica sem partida: se em ~8–12 s não aparecer ninguém, entra um
  * jogador da mesa (o mesmo esquema das mesas online), com troféus perto dos seus.
  */
 import { combinam, distanciaPar } from "../perfil/elos.js";
@@ -19,7 +19,7 @@ import { gerarCodigo } from "./lobby.js";
 const SINAL_MS = 3000;         // de quanto em quanto tempo o ticket diz "ainda estou aqui"
 const VALIDO_MS = 9000;        // ticket sem sinal há mais que isso = pessoa sumiu
 const PACIENCIA_MS = 2500;     // o par de id menor não agiu nesse tempo? o outro pareia
-const BOT_MIN_MS = 12000, BOT_MAX_MS = 20000;
+const BOT_MIN_MS = 8000, BOT_MAX_MS = 12000;
 
 export class BuscaRanqueada {
   /**

@@ -19,10 +19,10 @@ export function relayForcado() {
 /**
  * @returns {Promise<Transporte>}
  */
-export async function conectarAoHost({ banco, salaId, hostPeerId, meuId, aoTentarRelay }) {
+export async function conectarAoHost({ banco, salaId, hostPeerId, meuId, aoTentarRelay, timeoutP2P = CONFIG.TIMEOUT_P2P_MS }) {
   if (hostPeerId && !relayForcado()) {
     try {
-      return await conectarP2P(hostPeerId, { id: meuId });
+      return await conectarP2P(hostPeerId, { id: meuId }, timeoutP2P);
     } catch (e) {
       console.warn("[conexão] P2P falhou, usando plano B:", e.message);
     }
@@ -37,8 +37,12 @@ export class EscutaHost {
    * @param {object} o.banco
    * @param {string} o.salaId
    * @param {(t: Transporte, meta: {id?: string}) => void} o.aoConectar
+   * @param {boolean} [o.soRelay]   sem PeerJS (ex.: ninguém de fora vai conectar)
+   * @param {number} [o.timeoutP2P]
    */
-  constructor({ banco, salaId, aoConectar }) {
+  constructor({ banco, salaId, aoConectar, soRelay = false, timeoutP2P = CONFIG.TIMEOUT_P2P_MS }) {
+    this.soRelay = soRelay;
+    this.timeoutP2P = timeoutP2P;
     this.banco = banco;
     this.salaId = salaId;
     this.aoConectar = aoConectar;
@@ -49,10 +53,10 @@ export class EscutaHost {
 
   /** Liga o PeerJS (se der) e o relay. Devolve o hostPeerId (ou null se só relay). */
   async iniciar() {
-    if (!relayForcado()) {
+    if (!relayForcado() && !this.soRelay) {
       try {
         const id = `xnr-${this.salaId}-${Math.random().toString(36).slice(2, 8)}`.toLowerCase();
-        this.peer = await criarPeer(id);
+        this.peer = await criarPeer(id, this.timeoutP2P);
         this.peerId = this.peer.id;
         this.peer.on("connection", (conn) => {
           conn.on("open", () => this.aoConectar(new TransportePeer(conn), conn.metadata || {}));

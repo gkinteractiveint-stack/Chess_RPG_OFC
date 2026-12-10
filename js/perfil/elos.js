@@ -106,17 +106,14 @@ export const FAIXA_ESTRITA_MS = 6000;
 /** Nota de um par (menor = melhor): troféus perto e sequências parecidas. */
 export const distanciaPar = (a, b) => Math.abs((a.trofeus || 0) - (b.trofeus || 0)) + 30 * Math.abs(faixaSequencia(a.seq || 0) - faixaSequencia(b.seq || 0));
 
-/** SVG do emblema do elo (escudo com a cor do elo e a divisão). */
-export function emblemaSvg(trofeus, tamanho = 64) {
-  const { elo, divisao, indice } = eloDe(trofeus);
-  const id = `em-${elo.id}-${Math.random().toString(36).slice(2, 7)}`;
-  const pontas = indice >= 7 ? `<path d="M32 3l5 9 10-4-3 10 10 2-8 7" fill="${elo.cor}" opacity=".9"/><path d="M32 3l-5 9-10-4 3 10-10 2 8 7" fill="${elo.cor}" opacity=".9"/>` : "";
-  const asas = indice >= 4 ? `<path d="M10 24c-6 6-7 16-2 24 2-7 6-11 10-13z" fill="${elo.cor2}"/><path d="M54 24c6 6 7 16 2 24-2-7-6-11-10-13z" fill="${elo.cor2}"/>` : "";
-  return `<svg class="emblema-elo" viewBox="0 0 64 64" width="${tamanho}" height="${tamanho}" aria-hidden="true">
-    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${elo.cor}"/><stop offset="1" stop-color="${elo.cor2}"/></linearGradient></defs>
-    ${pontas}${asas}
-    <path d="M32 6l20 8v16c0 13-8 22-20 28C20 52 12 43 12 30V14z" fill="url(#${id})" stroke="rgba(0,0,0,.45)" stroke-width="2"/>
-    <path d="M32 12l14 6v12c0 9-5 16-14 21-9-5-14-12-14-21V18z" fill="rgba(255,255,255,.16)"/>
-    <text x="32" y="${divisao ? 37 : 39}" text-anchor="middle" font-family="Fredoka, Nunito, sans-serif" font-weight="800" font-size="${divisao ? 15 : 18}" fill="#fff" stroke="rgba(0,0,0,.35)" stroke-width="1">${divisao || "★"}</text>
-  </svg>`;
+/**
+ * Emblema do elo (arte em assets/ranqueada/{id}.webp, recortada de elos.png)
+ * com a divisão num selo embaixo (★ nos elos de divisão única).
+ * `divisao: false` mostra só o emblema (ex.: a janela de todos os elos).
+ */
+export function emblemaElo(trofeus, tamanho = 64, { divisao = true } = {}) {
+  const info = eloDe(trofeus);
+  const selo = divisao ? `<b class="emblema-div">${info.divisao || "★"}</b>` : "";
+  return `<span class="emblema-elo" style="--tam:${tamanho}px;--elo:${info.elo.cor};--elo2:${info.elo.cor2}">`
+    + `<img src="assets/ranqueada/${info.elo.id}.webp" alt="${info.nome}" draggable="false">${selo}</span>`;
 }

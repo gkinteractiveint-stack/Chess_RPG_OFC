@@ -3,7 +3,7 @@
  * cartão do elo (tela da ranqueada e perfil), janela com todos os elos e o bloco de
  * troféus da janela de fim de partida.
  */
-import { ELOS, eloDe, emblemaSvg } from "../perfil/elos.js";
+import { ELOS, eloDe, emblemaElo } from "../perfil/elos.js";
 import { abrirModal } from "./modal.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -12,15 +12,18 @@ const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 export function cartaoElo(ranq, { compacto = false } = {}) {
   const info = eloDe(ranq.trofeus);
   const pct = Math.round(info.progresso * 100);
-  const falta = info.proximo === null ? "Topo do ranking!" : `${info.proximo - info.trofeus} 🏆 para ${eloDe(info.proximo).nome}`;
+  const falta = info.proximo === null
+    ? `<small class="elo-falta">Topo do ranking!</small>`
+    : `<small class="elo-falta"><b>${info.proximo - info.trofeus} 🏆</b> para ${eloDe(info.proximo).nome}</small>`;
   const seq = ranq.seq >= 2 ? `<span class="elo-seq">🔥 ${ranq.seq} vitórias seguidas</span>` : "";
   return `<div class="cartao-elo${compacto ? " compacto" : ""}" style="--elo:${info.elo.cor};--elo2:${info.elo.cor2}">
-    <div class="cartao-elo-emblema">${emblemaSvg(ranq.trofeus, compacto ? 64 : 96)}</div>
+    <div class="cartao-elo-emblema">${emblemaElo(ranq.trofeus, compacto ? 72 : 104)}</div>
     <div class="cartao-elo-info">
+      <small class="elo-rotulo">Seu elo</small>
       <b class="elo-nome">${info.nome}</b>
-      <span class="elo-trofeus">🏆 ${info.trofeus}</span>
+      <span class="elo-trofeus">🏆 ${info.trofeus} <small>troféus</small></span>
       <div class="elo-barra" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
-      <small class="elo-falta">${falta}</small>
+      ${falta}
       ${seq}
     </div>
   </div>`;
@@ -37,10 +40,10 @@ export function abrirElos(trofeus) {
     const divs = e.divisoes > 1
       ? `<div class="elo-divs">${["IV", "III", "II", "I"].map((d, k) => `<span><b>${d}</b>${e.min + k * 100}</span>`).join("")}</div>`
       : `<div class="elo-divs unica"><span>${i === ELOS.length - 1 ? "O topo do ranking" : "Divisão única"}</span></div>`;
-    const selo = i === atual ? `<em class="elo-voce">Você está aqui</em>` : i < atual ? `<em class="elo-passou">✔ Conquistado</em>` : `<em class="elo-falta">Faltam ${e.min - eloDe(trofeus).trofeus} 🏆</em>`;
+    const selo = i === atual ? `<em class="elo-voce">Você está aqui</em>` : i < atual ? `<em class="elo-passou">✔ Conquistado</em>` : `<em class="elo-meta">Faltam ${e.min - eloDe(trofeus).trofeus} 🏆</em>`;
     return `<article class="elo-card${i === atual ? " atual" : ""}${i > atual ? " bloqueado" : ""}" style="--elo:${e.cor};--elo2:${e.cor2}">
       <div class="elo-card-brilho"></div>
-      ${emblemaSvg(e.min + (e.divisoes > 1 ? 300 : 0), 130)}
+      ${emblemaElo(e.min, 140, { divisao: false })}
       <h3>${esc(e.nome)}</h3>
       <p class="elo-faixa">🏆 ${fim}</p>
       ${divs}
@@ -104,7 +107,7 @@ export function htmlFimRanqueada(r) {
   else if (r.caiu) aviso = `<p class="fim-elo caiu">⬇ Você caiu para <b>${r.eloDepois.nome}</b></p>`;
   const seq = r.seq >= 2 ? `<p class="fim-elo seq">🔥 ${r.seq} vitórias seguidas</p>` : "";
   return `<div class="fim-ranqueada ${classe}" style="--elo:${r.eloDepois.elo.cor};--elo2:${r.eloDepois.elo.cor2}">
-    <div class="fim-ranq-emblema">${emblemaSvg(r.depois, 56)}</div>
+    <div class="fim-ranq-emblema">${emblemaElo(r.depois, 56)}</div>
     <div class="fim-ranq-info">
       <b class="fim-ranq-delta">${sinal}${r.delta} 🏆</b>
       <span>${esc(r.eloDepois.nome)} · ${r.depois} troféus</span>

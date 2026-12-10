@@ -417,6 +417,8 @@ async function entrarSalaOnline(codigoBruto, intencao = "auto") {
 /* ---------------------------------------------------------------- ranqueada */
 let telaRanq = null;
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Ranqueada: P2P tem pouco tempo para abrir; se demorar, vai pelo relay (o jogo começa do mesmo jeito). */
+const P2P_RANQUEADA_MS = 4000;
 
 function abrirRanqueada(o = {}) {
   tocar("pop");
@@ -434,11 +436,11 @@ function abrirRanqueada(o = {}) {
 }
 
 /** Abre a partida ranqueada do par que a busca achou. true = abriu. */
-async function iniciarRanqueada(par, { variante, eu }) {
+async function iniciarRanqueada(par, { variante, eu, vitrine }) {
   try {
     const banco = await obterBanco();
-    if (par.papel === "cliente") await entrarRanqueada(banco, par, variante, eu);
-    else await hospedarRanqueada(banco, par, variante, eu);
+    if (par.papel === "cliente") await entrarRanqueada(banco, par, variante, eu, vitrine);
+    else await hospedarRanqueada(banco, par, variante, eu, vitrine);
     return true;
   } catch (e) {
     console.warn("[ranqueada]", e);
@@ -457,7 +459,7 @@ function nivelDaMesa(variante, trofeus) {
 }
 
 /** Host da ranqueada: reserva o código combinado na busca, liga o HostSala e senta na cor sorteada. */
-async function hospedarRanqueada(banco, par, variante, eu) {
+async function hospedarRanqueada(banco, par, variante, eu, vitrine) {
   const adv = par.adv;
   const corAdv = par.cor === "brancas" ? "pretas" : "brancas";
   const tempo = TEMPO_RANQUEADA[variante] || "10+0";
@@ -481,7 +483,9 @@ async function hospedarRanqueada(banco, par, variante, eu) {
     codigo = await reservarSala(banco, resumo);
   }
   const bot = par.bot ? { slot: "rq", id: adv.id, nome: adv.nome, nomeMesa: "Ranqueada", variante, tempo, ate: Infinity, ...nivelDaMesa(variante, eu.trofeus) } : null;
-  const host = new HostSala({ banco, salaId: codigo, config, meuId: eu.id, meuNome: eu.nome, criadaEm: agora, bot });
+  // Contra alguém da mesa ninguém conecta de fora: sem PeerJS a sala abre na hora.
+  const rede = par.bot ? { soRelay: true } : { timeoutP2P: P2P_RANQUEADA_MS };
+  const host = new HostSala({ banco, salaId: codigo, config, meuId: eu.id, meuNome: eu.nome, criadaEm: agora, bot, rede });
   let cliente = null;
   try {
     const transporte = await host.iniciar();
@@ -497,21 +501,22 @@ async function hospedarRanqueada(banco, par, variante, eu) {
     await host.encerrar().catch(() => {});
     throw e;
   }
+  await vitrine;
   abrirSalaRanqueada(cliente, host);
 }
 
 /** Cliente da ranqueada: espera a sala do par abrir, conecta e senta na cor sorteada. */
-async function entrarRanqueada(banco, par, variante, eu) {
+async function entrarRanqueada(banco, par, variante, eu, vitrine) {
   const limite = Date.now() + 20000;
   let sala = null;
   while (Date.now() < limite) {
     sala = await obterSala(banco, par.codigo).catch(() => null);
     if (sala?.ativa && sala.jogadores !== undefined) break; // o host já publicou o resumo completo
     sala = null;
-    await esperar(600);
+    await esperar(250);
   }
   if (!sala) throw new Error(`${par.adv.nome} não abriu a partida.`);
-  const transporte = await conectarAoHost({ banco, salaId: par.codigo, hostPeerId: sala.hostPeerId, meuId: eu.id });
+  const transporte = await conectarAoHost({ banco, salaId: par.codigo, hostPeerId: sala.hostPeerId, meuId: eu.id, timeoutP2P: P2P_RANQUEADA_MS });
   const cliente = new ClienteSala({ transporte, meuId: eu.id, meuNome: eu.nome, saldo: moedasAtuais });
   try {
     await cliente.iniciar();
@@ -520,6 +525,7 @@ async function entrarRanqueada(banco, par, variante, eu) {
     cliente.sair();
     throw e;
   }
+  await vitrine;
   abrirSalaRanqueada(cliente, null);
 }
 

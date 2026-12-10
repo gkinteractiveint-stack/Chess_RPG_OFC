@@ -53,8 +53,10 @@ export class HostSala {
    * @param {string} o.meuNome
    * @param {number} o.criadaEm
    * @param {object} [o.bot]    mesa com bot: uma entrada de mesasAgora() (botsMesa.js)
+   * @param {{soRelay?: boolean, timeoutP2P?: number}} [o.rede]  ajustes da conexão (ranqueada)
    */
-  constructor({ banco, salaId, config, meuId, meuNome, criadaEm, bot = null }) {
+  constructor({ banco, salaId, config, meuId, meuNome, criadaEm, bot = null, rede = {} }) {
+    this.rede = rede;
     this.banco = banco;
     this.salaId = salaId;
     this.meuId = meuId;
@@ -130,6 +132,7 @@ export class HostSala {
       banco: this.banco,
       salaId: this.salaId,
       aoConectar: (t, meta) => this.novaConexao(t, meta),
+      ...this.rede,
     });
     this.hostPeerId = await this.escuta.iniciar();
     // Etapa 2: se o host fechar a aba, a sala some do lobby. (Etapa 4 troca isso pela migração.)

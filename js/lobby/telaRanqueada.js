@@ -5,7 +5,7 @@
  *
  * A sala em si (host/cliente/jogador da mesa) é com o main.js (aoAchar).
  */
-import { MODOS_RANQUEADA, eloDe, emblemaSvg } from "../perfil/elos.js";
+import { MODOS_RANQUEADA, eloDe, emblemaElo } from "../perfil/elos.js";
 import { ranqueadaAtual, aoMudarPerfil } from "../perfil/perfil.js";
 import { seletorVariante, ativarSeletorVariante } from "../ui/seletorVariante.js";
 import { cartaoElo, abrirElos } from "../ui/ranqueadaUI.js";
@@ -121,11 +121,12 @@ export class TelaRanqueada {
     const info = eloDe(eu.trofeus);
     const painel = this.tela.querySelector(".ranq-busca");
     this.tela.querySelector(".ranq-escolha").hidden = true;
+    this.tela.querySelector(".ranq")?.classList.add("buscando");
     painel.hidden = false;
     painel.innerHTML = `
       <div class="ranq-radar" style="--elo:${info.elo.cor}">
         <span class="radar-onda"></span><span class="radar-onda d2"></span><span class="radar-onda d3"></span>
-        <span class="radar-centro">${emblemaSvg(eu.trofeus, 72)}</span>
+        <span class="radar-centro">${emblemaElo(eu.trofeus, 72)}</span>
       </div>
       <p class="ranq-procurando">Procurando adversário<span class="pontinhos"></span></p>
       <p class="ranq-tempo">0:00</p>
@@ -151,6 +152,7 @@ export class TelaRanqueada {
     if (painel) { painel.hidden = true; painel.innerHTML = ""; }
     const escolha = this.tela.querySelector(".ranq-escolha");
     if (escolha) escolha.hidden = false;
+    this.tela.querySelector(".ranq")?.classList.remove("buscando", "achou");
     this.desenharElo();
   }
 
@@ -163,18 +165,31 @@ export class TelaRanqueada {
     this.achou = true;
     tocar("inicio");
     const painel = this.tela.querySelector(".ranq-busca");
-    const lado = (p, classe) => `<div class="ranq-lado ${classe}">${emblemaSvg(p.trofeus, 64)}<b>${esc(p.nome)}</b><small>🏆 ${p.trofeus} · ${eloDe(p.trofeus).nome}</small></div>`;
+    const lado = (p, classe, rotulo) => {
+      const i = eloDe(p.trofeus);
+      return `<div class="ranq-lado ${classe}" style="--elo:${i.elo.cor};--elo2:${i.elo.cor2}">
+        <span class="ranq-lado-tag">${rotulo}</span>
+        ${emblemaElo(p.trofeus, 88)}
+        <b class="ranq-lado-nome">${esc(p.nome)}</b>
+        <span class="ranq-lado-elo">${i.nome}</span>
+        <small class="ranq-lado-trofeus">🏆 ${p.trofeus}</small>
+      </div>`;
+    };
+    this.tela.querySelector(".ranq")?.classList.add("achou");
     painel.innerHTML = `
       <p class="ranq-achou">Adversário encontrado!</p>
-      <div class="ranq-vs">${lado(eu, "eu")}<span class="ranq-x">VS</span>${lado(par.adv, "ele")}</div>
-      <p class="ranq-dica">Abrindo a partida…</p>`;
+      <div class="ranq-vs">${lado(eu, "eu", "Você")}<span class="ranq-x"><i>VS</i></span>${lado(par.adv, "ele", "Adversário")}</div>
+      <div class="ranq-abrindo"><span class="ranq-girando"></span>Abrindo a partida</div>
+      <p class="ranq-modo">${esc(obterRegras(variante).info.nome)} · 10 min para cada</p>`;
     let ok = false;
     try {
-      ok = await this.aoAchar(par, { variante, eu });
+      // a tela do duelo fica pelo menos um instante (a conexão anda junto, em paralelo)
+      ok = await this.aoAchar(par, { variante, eu, vitrine: new Promise((r) => setTimeout(r, 1600)) });
     } catch (e) {
       console.error(e);
     }
     this.achou = false;
+    this.tela.querySelector(".ranq")?.classList.remove("achou");
     if (ok || !this.aberta) return;
     // Não conectou: volta a procurar sozinho (ninguém fica sem partida).
     this.busca = null;
