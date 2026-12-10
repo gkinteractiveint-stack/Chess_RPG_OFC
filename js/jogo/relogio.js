@@ -10,6 +10,7 @@
  *   - brancas/pretas: ms restantes no momento "marco"
  *   - marco: instante (Date.now() de quem controla) em que a vez atual começou a contar
  *   - livre: inicialMs === null → sem limite de tempo
+ *   - ambos: true → os DOIS relógios correm (rodada simultânea, ex.: Clashing)
  */
 
 /** "10+5" → { inicialMs: 600000, incrementoMs: 5000 }; "livre" → sem relógio. */
@@ -34,7 +35,7 @@ export const relogioLivre = (r) => r.inicialMs === null;
 export function restante(r, cor, agora) {
   if (relogioLivre(r)) return Infinity;
   const base = r[cor];
-  if (r.rodando && r.vezDe === cor) return Math.max(0, base - (agora - r.marco));
+  if (r.rodando && (r.ambos || r.vezDe === cor)) return Math.max(0, base - (agora - r.marco));
   return base;
 }
 
@@ -58,7 +59,7 @@ export function aposLance(r, cor, agora) {
 export function pausar(r, agora) {
   if (!r.rodando || relogioLivre(r)) return { ...r, rodando: false };
   const novo = { ...r, rodando: false };
-  novo[r.vezDe] = restante(r, r.vezDe, agora);
+  for (const c of r.ambos ? ["brancas", "pretas"] : [r.vezDe]) novo[c] = restante(r, c, agora);
   return novo;
 }
 
@@ -71,7 +72,25 @@ export function retomar(r, agora) {
 /** Devolve a cor cujo tempo zerou, ou null. */
 export function corSemTempo(r, agora) {
   if (!r.rodando || relogioLivre(r)) return null;
-  return restante(r, r.vezDe, agora) <= 0 ? r.vezDe : null;
+  for (const c of r.ambos ? ["brancas", "pretas"] : [r.vezDe]) if (restante(r, c, agora) <= 0) return c;
+  return null;
+}
+
+/**
+ * Rodada simultânea: "cor" confirmou a jogada dela. Desconta o tempo de quem
+ * estava correndo, dá o incremento a "cor" e passa a contar para `proximo`
+ * (ou para os dois, se `ambos`).
+ */
+export function aposPlano(r, cor, agora, { proximo, ambos = false }) {
+  if (relogioLivre(r)) return { ...r, vezDe: proximo, ambos, iniciado: true };
+  if (!r.iniciado) return { ...r, vezDe: proximo, ambos, iniciado: true, rodando: true, marco: agora };
+  const novo = { ...r };
+  if (r.rodando) for (const c of r.ambos ? ["brancas", "pretas"] : [r.vezDe]) novo[c] = Math.max(0, r[c] - (agora - r.marco));
+  novo[cor] += r.incrementoMs;
+  novo.vezDe = proximo;
+  novo.ambos = ambos;
+  novo.marco = agora;
+  return novo;
 }
 
 /** "mm:ss" (ou "s.d" abaixo de 10 s, como nos sites de xadrez). */

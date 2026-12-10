@@ -241,6 +241,36 @@ console.log("✔ ordem de ação: números alternando os lados, a Dama com 2, co
 }
 console.log("✔ fim: rei derrubado, queda dupla e limite de rodadas");
 
+{
+  // Simultâneo: qualquer um confirma primeiro; com os dois prontos, a rodada acontece.
+  const m = new MotorPartida({ regrasId: "clashing", tempo: "10+0" });
+  assert.ok(m.podeJogar("brancas") && m.podeJogar("pretas"), "os dois podem planejar já");
+  const t0 = 1_000_000;
+  let r = m.jogar({ cartas: [] }, "pretas", t0);
+  assert.ok(r.ok, r.erro);
+  assert.ok(!m.podeJogar("pretas") && m.podeJogar("brancas"));
+  assert.equal(m.vezDe, "brancas", "falta quem ainda não confirmou");
+  assert.ok(!m.jogar({ cartas: [] }, "pretas", t0 + 10).ok, "não confirma duas vezes");
+  const rod = m.estado.r;
+  r = m.jogar({ cartas: [] }, "brancas", t0 + 2000);
+  assert.ok(r.ok, r.erro);
+  assert.equal(m.estado.r, rod + 1, "dois prontos → a rodada se resolve");
+  assert.ok(m.podeJogar("brancas") && m.podeJogar("pretas"));
+  // relógio: na rodada nova os dois correm juntos
+  assert.equal(m.relogio.ambos, true);
+  const antes = { b: m.relogio.brancas, p: m.relogio.pretas };
+  r = m.jogar({ cartas: [] }, "brancas", t0 + 5000);
+  assert.equal(m.relogio.brancas, antes.b - 3000, "brancas gastaram 3 s");
+  assert.equal(m.relogio.pretas, antes.p - 3000, "pretas também estavam pensando");
+  assert.equal(m.relogio.ambos, false);
+  assert.equal(m.relogio.vezDe, "pretas");
+  // o bot planeja pela cor pedida, mesmo sem ser a "vez"
+  const m2 = new MotorPartida({ regrasId: "clashing", tempo: "livre" });
+  const j = await C.jogadaBot(m2.estado, "facil", "pretas");
+  assert.ok(m2.jogar(j, "pretas").ok);
+  console.log("✔ simultâneo: qualquer um confirma primeiro, dois prontos → rodada, relógios juntos");
+}
+
 /* ---------------------------------------------------------- partidas aleatórias */
 {
   let n = 0;

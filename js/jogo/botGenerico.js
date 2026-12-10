@@ -28,9 +28,9 @@ export async function jogadaGenerica(regras, estado) {
 }
 
 /** Usa o motor da variante se existir; senão, o genérico. */
-export function pedirJogadaBot(regras, estado, nivel) {
+export function pedirJogadaBot(regras, estado, nivel, cor = null) {
   return typeof regras.jogadaBot === "function"
-    ? regras.jogadaBot(estado, nivel)
+    ? regras.jogadaBot(estado, nivel, cor)
     : jogadaGenerica(regras, estado);
 }
 

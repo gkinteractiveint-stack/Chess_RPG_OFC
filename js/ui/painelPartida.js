@@ -117,8 +117,9 @@ export class PainelPartida {
       if (!caixa) continue;
       const ms = restante(relogio, cor, agora);
       $(".relogio-tempo", c).textContent = livre ? "∞" : formatarTempo(ms);
-      const ativo = relogio.vezDe === cor && (relogio.rodando || livre && relogio.iniciado);
-      c.classList.toggle("ativo", relogio.vezDe === cor);
+      const daVez = relogio.ambos || relogio.vezDe === cor;
+      const ativo = daVez && (relogio.rodando || livre && relogio.iniciado);
+      c.classList.toggle("ativo", daVez);
       caixa.classList.toggle("correndo", ativo && !livre);
       caixa.classList.toggle("critico", !livre && ms < CONFIG.TEMPO_CRITICO_MS && ms > 0);
       caixa.classList.toggle("zerado", !livre && ms <= 0);

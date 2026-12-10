@@ -242,7 +242,9 @@ export class BotMesa {
     const p = m.pendencia;
     const chave = p
       ? `${m.lances.length}|${p.tipo}|${p.cor}|${p.tipo === "batalha" ? `${p.batalha.id}:${p.batalha.log.length}` : ""}`
-      : `${m.lances.length}|vez|${m.vezDe}`;
+      : m.regras.simultaneo
+        ? `${m.regras.chaveRodada(m.estado)}|plano|${m.podeJogar(cor)}` // rodada simultânea: planeja junto com a pessoa
+        : `${m.lances.length}|vez|${m.vezDe}`;
     if (chave === this.chaveAcao) return;
     this.chaveAcao = chave;
 
@@ -258,7 +260,7 @@ export class BotMesa {
       }, this.ms(atraso));
       return;
     }
-    if (m.vezDe === cor) this.jogar(m, chave);
+    if (m.podeJogar(cor)) this.jogar(m, chave);
   }
 
   async jogar(m, chave) {
@@ -269,13 +271,13 @@ export class BotMesa {
     const alvo = this.ms(tempoPensar(this.perfil.nivel, m.lances.length, ms));
     let jogada = null;
     try {
-      jogada = await pedirJogadaBot(m.regras, m.estado, this.perfil.nivel);
+      jogada = await pedirJogadaBot(m.regras, m.estado, this.perfil.nivel, cor);
     } catch (err) {
       console.warn("[bot] motor falhou, jogando no genérico", err);
     }
     const falta = alvo - (Date.now() - inicio);
     if (falta > 0) await esperar(falta);
-    if (!this.ativo || this.chaveAcao !== chave || h.motor !== m || m.resultado || m.pendencia || m.vezDe !== cor) return;
+    if (!this.ativo || this.chaveAcao !== chave || h.motor !== m || m.resultado || m.pendencia || !m.podeJogar(cor)) return;
     let r = jogada ? m.jogar(jogada, cor, Date.now()) : { ok: false };
     if (!r.ok) {
       const outra = await jogadaGenerica(m.regras, m.estado);

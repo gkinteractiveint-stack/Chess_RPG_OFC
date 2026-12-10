@@ -41,6 +41,9 @@ export class MotorPartida {
   get pendencia() { return this.regras.pendencia?.(this.estado) || null; }
 
   get vezDe() { return this.regras.vezDe(this.estado); }
+
+  /** "cor" pode jogar agora? (Rodada simultânea: qualquer um que ainda não confirmou.) */
+  podeJogar(cor) { return this.regras.podeJogar ? this.regras.podeJogar(this.estado, cor) : cor === this.vezDe; }
   get ultimoLance() { return this.lances[this.lances.length - 1] || null; }
 
   /**
@@ -51,14 +54,16 @@ export class MotorPartida {
     if (this.resultado) return { ok: false, erro: "A partida já terminou" };
     if (this.verificarTempo(agora)) return { ok: false, erro: "Tempo esgotado" };
     if (this.pendencia) return { ok: false, erro: "Termine o confronto primeiro" };
-    if (cor !== this.vezDe) return { ok: false, erro: "Não é a sua vez" };
+    if (!this.podeJogar(cor)) return { ok: false, erro: this.regras.simultaneo ? "Você já confirmou" : "Não é a sua vez" };
 
-    const r = this.regras.aplicar(this.estado, jogada);
+    const r = this.regras.aplicar(this.estado, jogada, cor);
     if (r.erro) return { ok: false, erro: r.erro };
 
     this.pilha.push({ estado: this.estado, nLances: this.lances.length });
     this.estado = r.estado;
-    this.relogio = R.aposLance(this.relogio, cor, agora);
+    this.relogio = this.regras.simultaneo
+      ? R.aposPlano(this.relogio, cor, agora, { proximo: this.vezDe, ambos: Boolean(this.regras.ambosJogam?.(this.estado)) })
+      : R.aposLance(this.relogio, cor, agora);
     if (r.lance.pendente) {
       // Lance aguardando resposta (ex.: confronto): relógio parado até resolver.
       this.relogio = R.pausar(this.relogio, agora);
@@ -143,7 +148,7 @@ export class MotorPartida {
     }
     this.lances = this.lances.slice(0, n);
     this.resultado = null;
-    this.relogio = { ...R.pausar(this.relogio, agora), vezDe: this.vezDe };
+    this.relogio = { ...R.pausar(this.relogio, agora), vezDe: this.vezDe, ambos: Boolean(this.regras.ambosJogam?.(this.estado)) };
     this.relogio = n === 0 ? { ...this.relogio, iniciado: false } : R.retomar(this.relogio, agora);
   }
 

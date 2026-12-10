@@ -2,8 +2,8 @@
  * clashing.js — Modo Clashing: xadrez de preparo com cartas.
  *
  *   • Cada lado começa só com o Rei (3 de vida) e 3 cartas na mão.
- *   • Rodadas simultâneas: as brancas montam o plano em segredo, depois as
- *     pretas; quando as duas confirmam, a rodada se resolve sozinha:
+ *   • Rodadas simultâneas: os dois montam o plano em segredo AO MESMO TEMPO
+ *     (ninguém espera o outro); quando os dois confirmam, a rodada se resolve:
  *       1) invocações (só nas 3 primeiras fileiras de quem invoca) e muralhas;
  *       2) feitiços de proteção (Escudo, Cura) e depois os Raios;
  *       3) COMBATE: todas as peças agem uma vez, alternando os lados — ninguém
@@ -546,9 +546,9 @@ function simular(s, v, cartas, rodadas) {
   return avaliar(sim, v);
 }
 
-async function jogadaBot(estado, nivel = "medio") {
+async function jogadaBot(estado, nivel = "medio", cor = null) {
   const s = clonar(estado);
-  const v = s.vez;
+  const v = cor ? DE_COR[cor] : s.vez;
   s.plano[outro(v)] = null; // o bot não espia o plano de quem já confirmou
   const cfg = { facil: { n: 4, rod: 1, gasto: 0.6 }, medio: { n: 60, rod: 2, gasto: 0.85 }, dificil: { n: 400, rod: 3, gasto: 0.9 } }[nivel] || { n: 45, rod: 2, gasto: 0.85 };
   const prazo = Date.now() + 700;
@@ -596,16 +596,24 @@ export const Clashing = {
 
   jogadasLegais() { return []; }, // ninguém mexe peça: o jogador só joga cartas
 
-  aplicar(estado, jogada) {
+  // Os dois planejam juntos: quem ainda não confirmou pode jogar (vezDe = quem falta).
+  simultaneo: true,
+  podeJogar(s, cor) { return !s.fim && Boolean(DE_COR[cor]) && !s.plano[DE_COR[cor]]; },
+  ambosJogam(s) { return !s.fim && !s.plano.w && !s.plano.b; },
+  chaveRodada(s) { return s.r; },
+
+  aplicar(estado, jogada, cor = null) {
     if (estado.fim) return { erro: "A partida já terminou" };
-    const v = estado.vez;
+    const v = cor ? DE_COR[cor] : estado.vez;
+    if (!v) return { erro: "Cor inválida" };
+    if (estado.plano[v]) return { erro: "Você já confirmou" };
     const val = validarPlano(estado, v, jogada?.cartas ?? []);
     if (val.erro) return { erro: val.erro };
     const s = clonar(estado);
     s.plano[v] = val.lista;
     const base = { de: null, para: null, captura: false, semDeslize: true, clashing: true };
-    if (v === "w") {
-      s.vez = "b";
+    if (!s.plano[outro(v)]) {
+      s.vez = outro(v); // falta o outro confirmar
       s.hist.push("⏳");
       return { estado: s, lance: { ...base, san: "⏳" } };
     }

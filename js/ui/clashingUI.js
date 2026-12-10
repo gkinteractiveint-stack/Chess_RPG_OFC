@@ -440,7 +440,7 @@ export function abrirRegrasClashing() {
     conteudo: `<div class="regras-rpg">
       <ul>
         <li>Cada lado começa só com o <b>Rei</b>, que aguenta <b>3 golpes</b>, e <b>3 cartas</b>.</li>
-        <li>Na rodada, os dois escolhem as cartas <b>em segredo</b> e tocam em <b>Pronto</b>. Peças só entram nas suas <b>3 primeiras fileiras</b>.</li>
+        <li>Na rodada, os dois escolhem as cartas <b>ao mesmo tempo e em segredo</b> e tocam em <b>Pronto</b> — ninguém espera o outro. Com os dois prontos, as peças se movem. Peças só entram nas suas <b>3 primeiras fileiras</b>.</li>
         <li>As cartas custam <b>energia ⚡</b>: você ganha +2 por rodada (máx. 10) e o que sobrar fica guardado.</li>
         <li>Depois, <b>as peças lutam sozinhas</b>: cada uma age uma vez, andando como no xadrez. Elas golpeiam o Rei inimigo, defendem o seu e capturam quando vale a pena.</li>
         <li>Peças invocadas só começam a agir na <b>rodada seguinte</b> (menos o Cavalo).</li>

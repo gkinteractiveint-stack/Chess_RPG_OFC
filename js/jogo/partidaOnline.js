@@ -166,7 +166,8 @@ export class PartidaOnline {
     const p = this.partida;
     const cor = this.cliente.minhaCor;
     const est = this.estadoRegras();
-    return Boolean(p && !p.resultado && cor && !this.pendente && !this.regras.pendencia?.(est) && this.regras.vezDe(est) === cor);
+    return Boolean(p && !p.resultado && cor && !this.pendente && !this.regras.pendencia?.(est)
+      && (this.regras.podeJogar ? this.regras.podeJogar(est, cor) : this.regras.vezDe(est) === cor));
   }
 
   relogioExibido() {
@@ -435,8 +436,8 @@ export class PartidaOnline {
     }
     if (!minha) return;
     const aviso = this.animandoClash ? "⚔ As peças estão lutando…" : !p ? "A partida ainda não começou"
-      : p.resultado ? "Partida encerrada" : this.pendente ? "Plano enviado!"
-      : "Esperando o rival escolher as cartas…";
+      : p.resultado ? "Partida encerrada"
+      : "✔ Pronto! Assim que o rival confirmar, as peças se movem";
     this.mao.atualizar(extras, minha, pode && !this.animandoClash, this.regras.pecas(est), aviso);
   }
 
@@ -450,7 +451,7 @@ export class PartidaOnline {
   /** Clique/arrasto do jogador: otimista na tela, intenção para o host. */
   jogar(jogada) {
     if (!this.possoJogar()) return false;
-    const r = this.regras.aplicar(this.estadoRegras(), jogada);
+    const r = this.regras.aplicar(this.estadoRegras(), jogada, this.cliente.minhaCor);
     if (r.erro) return false;
     if (this.regras.clashing) {
       // Plano escondido: só o host (e eu) sabemos. Se fechou a rodada, a batalha passa já.
@@ -461,7 +462,7 @@ export class PartidaOnline {
       const extras = this.regras.extras(r.estado);
       if (r.lance.rodada) this.animarClash(extras);
       else { tocar("carta"); this.atualizarClashing(r.estado, extras, false); }
-      this.painel.definirStatus("Plano enviado!", "bot");
+      if (!r.lance.rodada) this.painel.definirStatus("✔ Pronto! Esperando o rival confirmar…", "bot");
       return true;
     }
     if (r.lance.pendente) {
@@ -523,11 +524,13 @@ export class PartidaOnline {
     if (pend?.tipo === "duelo" || this.tiroteio) { this.painel.definirStatus("🔫 Tiroteio em andamento!", "xeque"); return; }
     const vez = this.regras.vezDe(est);
     if (this.regras.clashing) {
-      const nome = nomeDe(e, e.mesa[vez]);
+      const pronto = this.regras.extras(est).pronto;
+      const outra = minha === "brancas" ? "pretas" : "brancas";
+      const rival = nomeDe(e, e.mesa[outra]);
       if (this.animandoClash) this.painel.definirStatus("⚔ Batalha! As peças agem sozinhas", "xeque");
-      else if (minha === vez) this.painel.definirStatus(this.pendente ? "Plano enviado!" : "Escolha suas cartas e toque em Pronto", vez);
-      else if (minha) this.painel.definirStatus(`${nome} está escolhendo as cartas…`, vez);
-      else this.painel.definirStatus(`${posFila ? `🎫 #${posFila} na fila` : "👁 Assistindo"} · ${nome} escolhe as cartas`, vez);
+      else if (minha && (this.pendente || pronto[minha])) this.painel.definirStatus(`✔ Pronto! Esperando ${rival} confirmar…`, minha);
+      else if (minha) this.painel.definirStatus(pronto[outra] ? `✔ ${rival} já confirmou! Escolha suas cartas` : "Escolha suas cartas e toque em Pronto", minha);
+      else this.painel.definirStatus(`${posFila ? `🎫 #${posFila} na fila` : "👁 Assistindo"} · os dois escolhem as cartas`, vez);
       return;
     }
     const xeque = this.regras.casaEmXeque(est);
